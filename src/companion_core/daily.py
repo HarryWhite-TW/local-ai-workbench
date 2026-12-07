@@ -43,6 +43,7 @@ def main():
                         help="Use the isolated NEXUS project summary index and existing Codex subscription.")
     parser.add_argument("--natural-engineering-collaboration", action="store_true",
                         help="Use the isolated HL-06 workspace and bounded native Codex diagnosis.")
+    parser.add_argument("--prism-worlds", action="store_true", help="Use the local Prism Worlds presentation.")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--port", type=int, default=0,
                         help="Local preview port (0 chooses an available port).")
@@ -57,6 +58,8 @@ def main():
             parser.error("The isolated Codex mode uses its own workspace and state")
     elif not args.workspace:
         parser.error("--workspace is required")
+    if args.prism_worlds and not args.natural_engineering_collaboration:
+        parser.error("Prism Worlds uses the isolated natural collaboration workspace")
     if bool(args.controlled_worktree) != args.controlled_engineering:
         parser.error("--controlled-engineering and --controlled-worktree must be supplied together")
     if not 0 <= args.port <= 65535:
@@ -149,7 +152,7 @@ def main():
         stage = "啟動本機 HTTP 服務"
         try:
             server = make_server(surface, chat, work, port=args.port,
-                                 native_codex=None if agent else NativeCodex(chat))
+                                 native_codex=None if agent else NativeCodex(chat), prism_worlds=args.prism_worlds)
         except OSError as exc:
             code = getattr(exc, "winerror", None) or exc.errno
             port = str(args.port) if args.port else "自動選擇"

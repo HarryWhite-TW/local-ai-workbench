@@ -14,16 +14,22 @@
   <script src="/engineering-pilot.js" defer></script>
   <script src="/controlled-code.js" defer></script>
   <script src="/trace-workspace.js" defer></script>
+  <script src="/chat-presence.js" defer></script>
   <script src="/chat.js" defer></script>
   <link rel="stylesheet" href="/nexus.css">
+  <script defer src="/workspace-glass.js"></script>
+  <script src="/prism-worlds.js" defer></script>
   <script src="/nexus.js" defer></script>
   <link rel="stylesheet" href="/native-codex.css">
   <script src="/native-codex.js" defer></script>
   <link rel="stylesheet" href="/conversation-workspace.css">
   <link rel="stylesheet" href="/trace-workspace.css">
+  <link rel="stylesheet" href="/desktop.css">
+  <link rel="stylesheet" href="/chat-presence.css">
   <script src="/conversation-workspace.js" defer></script>
+  <link rel="stylesheet" href="/prism-worlds.css">
 </head>
-<body data-controlled-code="false" data-pilot-enabled="false" data-theme="obsidian" data-view="glance" data-motion="full" data-quality="high" data-chat-enabled="false" data-organize-enabled="false" data-work-enabled="false" data-native-codex="false" data-web-enabled="false" data-outputs-enabled="false" data-delegation-enabled="false" data-space="chat">
+<body data-prism-enabled="false" data-controlled-code="false" data-pilot-enabled="false" data-theme="obsidian" data-view="glance" data-motion="full" data-quality="high" data-chat-enabled="false" data-organize-enabled="false" data-work-enabled="false" data-native-codex="false" data-web-enabled="false" data-outputs-enabled="false" data-delegation-enabled="false" data-space="chat">
   <svg class="icon-library" aria-hidden="true"><defs>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/></symbol>
@@ -51,10 +57,23 @@
       <button data-route="navigator"><span aria-hidden="true">◎</span>星系導覽<small>概念</small></button>
     </nav>
     <div class="nexus-pinned"><span class="nexus-kicker">PINNED PROJECT</span><button data-route="project"><span class="project-mark">W</span><span><strong id="nexus-project">目前工作區</strong><small>啟動時指定 · 本機</small></span></button></div>
+    <button id="desktop-settings-open" class="text-button desktop-settings-open" type="button" aria-haspopup="dialog">偏好</button>
     <div class="nexus-sidebar-foot"><span class="nexus-mark small">C</span><div><strong>Companion</strong><small>對話 · 提案 · 閱讀 · 審查</small></div></div>
   </aside>
   <button id="nexus-scrim" hidden aria-label="關閉導覽"></button>
   <header id="nexus-topbar" hidden><button id="nexus-menu" class="icon-button" aria-label="開啟導覽" aria-expanded="false" aria-controls="nexus-sidebar">☰</button><div class="nexus-crumb">個人空間 <span>/</span> <strong id="nexus-location">總覽</strong></div><span class="nexus-local">LOCAL WORKSPACE</span><button id="nexus-focus" class="text-button" aria-pressed="false">專注模式</button></header>
+  <nav id="prism-navigation" aria-label="Prism Worlds" hidden></nav>
+  <main id="prism-world" hidden aria-label="Prism Worlds">
+    <div id="prism-loading">
+      <h1 id="prism-title" tabindex="-1">NEXUS <span>Prism Worlds</span></h1>
+      <p id="prism-load-status" role="status">正在載入世界…</p>
+      <button type="button" class="primary-button" data-route="chat">直接進入 Companion ↗</button>
+    </div>
+  </main>
+  <dialog id="prism-dialog" class="prism-dialog" aria-labelledby="prism-dialog-title">
+    <header><h2 id="prism-dialog-title"></h2><button id="prism-dialog-close" class="icon-button" type="button" aria-label="關閉">×</button></header>
+    <div id="prism-dialog-body"></div>
+  </dialog>
   <main id="nexus-overview" class="nexus-page" hidden aria-labelledby="nexus-home-title">
     <p class="nexus-kicker">PERSONAL COMMAND CENTER</p>
     <div class="nexus-page-heading"><div><h1 id="nexus-home-title" tabindex="-1">一個空間，管理所有 AI 工作。</h1><p>從想法、對話、專案到執行與觀測，讓每件事都有清楚的去處。</p></div><div class="nexus-home-actions"><button class="secondary-button" id="nexus-recent-shortcut">查看近期工作 ↓</button><button class="primary-button" data-route="chat">開始對話 ↗</button></div></div>
@@ -72,7 +91,7 @@
   </main>
   <main id="nexus-project-page" class="nexus-page" hidden aria-labelledby="project-title">
     <p class="nexus-kicker">PROJECT CONTEXT</p>
-    <div class="nexus-page-heading"><div><h1 id="project-title" tabindex="-1">目前專案</h1><p>目前啟動的本機工作區；工作、對話與來源授權分開管理。</p></div><div class="nexus-home-actions"><button class="secondary-button" data-route="overview">← 回總覽</button><button class="primary-button" data-route="chat">前往對話 ↗</button></div></div>
+    <div class="nexus-page-heading"><div><h1 id="project-title" tabindex="-1">目前專案</h1><p>目前啟動的本機工作區；工作、對話與來源授權分開管理。</p></div><div class="nexus-home-actions"><button class="secondary-button desktop-legacy-overview" data-route="overview">← 回總覽</button><button id="desktop-project-knowledge" type="button" class="secondary-button" hidden>專案知識</button><button class="primary-button" data-route="chat">前往對話 ↗</button></div></div>
     <p id="project-notice" role="status">正在確認專案身分…</p>
     <div class="project-protection"><div><strong id="project-viewing">正在確認目前查看的專案</strong><span>瀏覽脈絡 ≠ 對話關聯 ≠ 模型資料授權</span></div><details><summary>查看差別</summary><p>查看專案只改變導航；對話關聯需另外確認並保存；檔案與工作成果仍須在對話中選取、預覽，按傳送時才提供模型。</p></details></div>
     <div class="project-grid">
@@ -125,6 +144,11 @@
     <button id="project-work-return" class="text-button" data-route="project">← 返回專案</button>
     <button id="work-origin" class="text-button" hidden>返回原對話</button>
     <button id="companion-ask" class="secondary-button" hidden aria-haspopup="dialog" aria-controls="companion-panel">詢問 Companion</button>
+    <section id="desktop-work-index" class="desktop-work-index" aria-labelledby="desktop-index-title" hidden>
+      <header><h1 id="desktop-index-title" tabindex="-1">工作紀錄</h1><button id="desktop-open-outputs" class="secondary-button" type="button">本機成果</button></header>
+      <p id="desktop-index-status" role="status"></p><button id="desktop-index-refresh" class="text-button" type="button">重新讀取</button>
+      <ul id="desktop-index-list"></ul>
+    </section>
     <div class="workspace-bar"><div class="workspace-name"><span class="tiny-label">LOCAL WORKSPACE</span><h1>我的工作台<span class="fine-dot">.</span></h1></div><nav class="view-switch" aria-label="工作物件檢視"><span class="switch-indicator" aria-hidden="true"></span><button data-view="glance" aria-pressed="true">一瞥 <kbd>1</kbd></button><button data-view="expanded" aria-pressed="false">展開 <kbd>2</kbd></button><button data-view="observe" aria-pressed="false">觀察 <kbd>3</kbd></button></nav></div>
     <p id="work-availability" class="operation-notice" role="status" hidden></p>
     <section id="stage" class="stage" aria-label="連續工作物件">
@@ -186,9 +210,30 @@
       <p id="companion-sharing" role="status">本次未加入工作資料。普通聊天不能據此確認最新成果。</p>
     </section>
     <header class="chat-heading">
-      <div><span class="tiny-label">YOUR COMPANION</span><h1 id="chat-title">一起想，一起聊。</h1><p id="chat-ready" role="status">正在連接 Companion…</p></div>
+      <div class="chat-identity">
+        <div id="chat-presence" data-state="idle" data-suspended aria-hidden="true" hidden>
+          <div class="crystal-stage">
+            <span class="crystal-halo"></span><span class="crystal-shadow"></span>
+            <span class="crystal-orbit"></span><span class="crystal-wave"></span><span class="crystal-wave"></span>
+            <div class="crystal-float">
+              <div class="crystal-orb"><span class="crystal-liquid"></span><span class="crystal-shine"></span><span class="crystal-rim"></span></div>
+              <span class="crystal-check"><svg width="39" height="39" viewBox="0 0 40 40"><path d="M9 20 L17 28 L31 12" fill="none" stroke="#286d66" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+            <div class="crystal-sparks">
+              <span class="crystal-spark"></span><span class="crystal-spark"></span><span class="crystal-spark"></span>
+              <span class="crystal-spark"></span><span class="crystal-spark"></span><span class="crystal-spark"></span>
+            </div>
+            <span class="crystal-flow"></span>
+          </div>
+        </div>
+        <div class="chat-identity-copy">
+          <div class="chat-presence-title"><h1 id="chat-title">Companion</h1><span id="chat-presence-label" hidden>待命</span></div>
+          <p id="chat-ready" role="status">正在連接 Companion…</p>
+        </div>
+      </div>
       <button id="chat-settings-open" class="text-button" aria-haspopup="dialog">帳戶與模型</button>
       <button id="project-knowledge-open" class="text-button" type="button" aria-haspopup="dialog" hidden>專案知識</button>
+      <button id="desktop-work-anchor" class="text-button desktop-work-anchor" type="button" hidden></button>
     </header>
     <section id="project-chat-strip" class="project-chat-strip" aria-label="目前對話的專案關聯" hidden><div><span class="nexus-kicker">專案情境</span><strong id="project-chat-binding">尚未讀取關聯</strong><small id="project-chat-help">查看專案不會自動變更對話關聯或分享資料。</small></div><div class="project-chat-actions"><button id="project-chat-link" type="button" class="secondary-button" disabled>關聯目前專案</button><button id="project-chat-unlink" type="button" class="text-button" hidden>解除關聯</button><button id="project-chat-back" type="button" class="text-button" data-route="project">查看專案 ↗</button></div></section>
     <div class="chat-history-bar"><label for="chat-history">對話紀錄</label><select id="chat-history" aria-label="已保存對話"><option value="">新對話</option></select><button id="chat-new" class="secondary-button" type="button">新對話</button></div>
@@ -216,17 +261,22 @@
       </aside>
     </div>
     <section id="work-proposal" class="chat-work-proposal" aria-labelledby="work-proposal-title" hidden>
-      <header><h2 id="work-proposal-title">確認這次唯讀診斷</h2><button id="work-close" type="button" class="text-button">稍後再說</button></header>
-      <label for="work-goal">想釐清什麼？</label><textarea id="work-goal" rows="2" maxlength="4000"></textarea>
-      <details id="work-settings"><summary>調整預期結果與可讀取的檔案</summary>
-        <label for="work-expected">預期結果（可修改，不是執行證據）</label><textarea id="work-expected" rows="3" maxlength="4000"></textarea>
-        <fieldset id="work-files"><legend>允許讀取的程式檔案</legend></fieldset>
-      </details>
-      <p>先核對下方選定的來源；確認後才傳送程式快照與目標給已登入的原生 Codex。只做唯讀診斷，不取得 Shell、測試或修改專案的工具權限。</p>
-      <button id="work-preview" type="button" class="secondary-button">預覽這次來源</button>
-      <div id="work-manifest"></div><p id="work-notice" role="status" aria-live="polite"></p>
-      <details><summary>範圍與容量限制</summary><p id="work-scope"></p><p>每檔最多 128 KiB，合計最多 256 KiB。來源變更後須重新預覽；模型完成不代表獨立技術驗收。</p></details>
-      <button id="work-confirm" type="button" class="primary-button" disabled>確認來源並開始診斷</button>
+      <header><h2 id="work-proposal-title" tabindex="-1">核對診斷來源</h2><button id="work-close" type="button" class="text-button">稍後再說</button></header>
+      <div class="desktop-work-body" role="region" aria-label="診斷目標與來源">
+        <label id="work-goal-label" for="work-goal">想釐清什麼？</label><textarea id="work-goal" rows="2" maxlength="4000"></textarea><p id="desktop-work-goal" hidden></p>
+        <details id="work-settings"><summary>調整預期結果與可讀取的檔案</summary>
+          <label for="work-expected">預期結果（可修改，不是執行證據）</label><textarea id="work-expected" rows="3" maxlength="4000"></textarea>
+          <fieldset id="work-files"><legend>允許讀取的程式檔案</legend></fieldset>
+        </details>
+        <p>先核對下方選定的來源；確認後才傳送程式快照與目標給已登入的原生 Codex。只做唯讀診斷，不取得 Shell、測試或修改專案的工具權限。</p>
+        <button id="work-preview" type="button" class="secondary-button">預覽這次來源</button>
+        <div id="work-manifest"></div><p id="work-notice" role="status" aria-live="polite"></p>
+        <details><summary>範圍與容量限制</summary><p id="work-scope"></p><p>每檔最多 128 KiB，合計最多 256 KiB。來源變更後須重新預覽；模型完成不代表獨立技術驗收。</p></details>
+      </div>
+      <footer class="desktop-work-decision">
+        <button id="desktop-work-decline" type="button" class="text-button" hidden>拒絕委託</button>
+        <button id="work-confirm" type="button" class="primary-button" disabled>確認來源並開始診斷</button>
+      </footer>
     </section>
     <section id="work-chat-context" class="work-chat-context" aria-label="本次接續討論的工作證據" hidden>
       <strong id="work-chat-name"></strong><p>已選取並預覽這份保存結果；按「傳送訊息」才分享給聊天模型。</p>
@@ -234,9 +284,9 @@
       <button id="work-chat-clear" type="button" class="text-button">移除這次成果</button>
     </section>
     <form id="chat-form" class="chat-composer">
-      <div class="chat-model-controls">      <label for="chat-model">對話模型</label><select id="chat-model" aria-label="對話模型"></select><button id="chat-models-refresh" class="text-button" type="button">重新讀取模型</button>
+      <details class="desktop-model-picker" open><summary>模型與推理</summary><div class="chat-model-controls">      <label for="chat-model">對話模型</label><select id="chat-model" aria-label="對話模型"></select><button id="chat-models-refresh" class="text-button" type="button">重新讀取模型</button>
       <label for="chat-effort">思考強度</label><select id="chat-effort"><option value="">由服務決定</option></select>
-      <button id="chat-stop" type="button" class="text-button" hidden>停止回答</button></div>
+      </div></details>
       <label class="chat-input-label" for="chat-question">你的訊息</label>
       <textarea id="chat-question" rows="2" maxlength="4000" required placeholder="想聊些什麼？"></textarea>
       <div id="chat-image-controls" class="chat-image-controls" hidden>
@@ -262,7 +312,7 @@
         <p id="organize-notice" role="status" aria-live="polite"></p>
         <button id="organize-start" type="button" class="primary-button" disabled>開始分析</button>
       </section>
-      <div class="chat-compose-actions"><details class="chat-compose-tools"><summary>更多操作</summary><div id="chat-compose-tools"><button id="chat-source-open" type="button" class="secondary-button" aria-haspopup="dialog">加入專案資料</button><button id="organize-open" type="button" class="secondary-button" aria-controls="organize-panel" aria-expanded="false" hidden>整理文件</button></div></details><button id="web-open" type="button" class="secondary-button" aria-haspopup="dialog" hidden>讀取指定網頁</button><span id="chat-source-status" class="muted"></span><button id="chat-send" type="submit" class="primary-button" disabled>傳送訊息 <svg><use href="#i-arrow"/></svg></button></div>
+      <div class="chat-compose-actions"><details class="chat-compose-tools"><summary>資料與工具</summary><div id="chat-compose-tools"><button id="desktop-chat-knowledge" type="button" class="secondary-button" aria-haspopup="dialog" hidden>閱讀專案知識</button><button id="chat-source-open" type="button" class="secondary-button" aria-haspopup="dialog">加入專案資料</button><button id="organize-open" type="button" class="secondary-button" aria-controls="organize-panel" aria-expanded="false" hidden>整理文件</button></div></details><button id="web-open" type="button" class="secondary-button" aria-haspopup="dialog" hidden>讀取指定網頁</button><span id="chat-source-status" class="muted"></span><button id="chat-stop" type="button" class="text-button" hidden>停止回答</button><button id="chat-send" type="submit" class="primary-button" disabled>傳送訊息 <svg><use href="#i-arrow"/></svg></button></div>
       <button id="outputs-open" type="button" class="text-button" aria-haspopup="dialog" hidden>查詢本機成果</button>
       <p id="chat-notice" role="status" aria-live="polite">可直接聊天，需要專案資料時再加入。</p>
       <p class="chat-disclosure">訊息會傳送至 OpenAI，使用你授權的 ChatGPT 方案額度。<span>Enter 傳送 · Shift + Enter 換行 · Ctrl / ⌘ + Enter 也可傳送</span></p>
@@ -279,6 +329,14 @@
     <button id="companion-mini-move" class="text-button" aria-label="移動最小化控制，拖曳或使用方向鍵，Shift 加速">⠿ Companion</button><button id="companion-restore" class="secondary-button">還原</button><button id="companion-mini-close" class="icon-button" aria-label="關閉最小化的 Companion">×</button><button id="companion-mini-resize" class="companion-resize" aria-label="調整最小化控制寬高，拖曳或使用方向鍵，Shift 加速">↘</button>
   </div>
   <dialog id="project-confirm" class="chat-auxiliary" aria-labelledby="project-confirm-title"><header class="dialog-header"><h2 id="project-confirm-title">確認專案關聯</h2><button type="button" class="icon-button" data-close aria-label="取消專案關聯確認">×</button></header><div class="chat-aux-body"><p id="project-confirm-copy"></p><p>只保存這段對話的專案標記；不會附加檔案、工作成果或觸發模型請求。</p><p id="project-confirm-notice" role="status"></p></div><footer class="chat-aux-footer"><button type="button" class="secondary-button" data-close>取消</button><button id="project-confirm-save" type="button" class="primary-button">確認並保存</button></footer></dialog>
+  <dialog id="desktop-settings" class="chat-auxiliary" aria-labelledby="desktop-settings-title">
+    <header class="dialog-header"><h2 id="desktop-settings-title">偏好設定</h2><button id="desktop-settings-close" type="button" class="icon-button" aria-label="關閉偏好設定">×</button></header>
+    <div class="chat-aux-body desktop-settings-body">
+      <label for="desktop-reading-size"><span>閱讀字級</span><select id="desktop-reading-size"><option value="16">16</option><option value="18" selected>18</option><option value="20">20</option><option value="22">22</option></select></label>
+      <button id="desktop-appearance" type="button" class="secondary-button">材質與動態 <span aria-hidden="true">↗</span></button>
+      <button id="desktop-account" type="button" class="secondary-button">帳戶與模型 <span aria-hidden="true">↗</span></button>
+    </div>
+  </dialog>
   <dialog id="chat-settings" class="chat-auxiliary" aria-labelledby="chat-settings-title">
     <div class="dialog-header"><h2 id="chat-settings-title">帳戶與模型</h2><button class="icon-button" data-close aria-label="關閉帳戶與模型"><svg><use href="#i-close"/></svg></button></div>
     <div class="chat-aux-body" id="chat-account">
@@ -296,6 +354,8 @@
     <header class="dialog-header"><h2 id="project-knowledge-title">專案知識</h2><button id="project-knowledge-close" type="button" class="icon-button" aria-label="關閉專案知識">×</button></header>
     <div class="chat-aux-body">
       <label for="project-knowledge-list">摘要</label><select id="project-knowledge-list"><option value="">新增摘要</option></select>
+      <p id="desktop-knowledge-reader" class="desktop-knowledge-reader" hidden></p>
+      <button id="desktop-knowledge-manage" type="button" class="text-button" aria-controls="project-knowledge-form" aria-expanded="false" hidden>管理這份摘要</button>
       <form id="project-knowledge-form">
         <label for="project-knowledge-slug">識別名稱（小寫英文、數字及連字號）</label><input id="project-knowledge-slug" maxlength="48" required>
         <label for="project-knowledge-title-input">標題</label><input id="project-knowledge-title-input" maxlength="80" required>
@@ -353,12 +413,12 @@
   </dialog>
   <dialog id="outputs-panel" class="chat-auxiliary" aria-labelledby="outputs-title">
     <header class="dialog-header"><h2 id="outputs-title">本機成果</h2></header>
-    <div class="chat-aux-body" tabindex="0">
+    <div id="outputs-scroll" class="chat-aux-body" tabindex="0" role="region" aria-label="成果內容">
       <p id="outputs-status" role="status"></p>
       <div id="outputs-content"></div>
     </div>
     <footer class="chat-aux-footer">
-      <button id="outputs-close" type="button" class="secondary-button">返回對話</button>
+      <button id="outputs-close" type="button" class="secondary-button" autofocus>關閉成果</button>
       <button id="outputs-list" type="button" class="secondary-button" hidden>查詢本機成果</button>
       <button id="outputs-locate" type="button" class="primary-button" hidden>在檔案總管顯示</button>
       <button id="outputs-save" type="button" class="primary-button" hidden>確認建立新檔</button>

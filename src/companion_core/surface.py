@@ -183,14 +183,18 @@ class Surface:
                     "notice": (self.notice or failure) if task else "", "tasks": summaries}
 
 
-def make_server(surface, chat=None, work=None, *, port=0, native_codex=None):
+def make_server(surface, chat=None, work=None, *, port=0, native_codex=None, prism_worlds=False):
     assets = Path(__file__).with_name("static")
+
+    if prism_worlds:
+        scene_html = (assets / "prism-scene.html").read_bytes()
+        scene_hashes = (assets / "prism-scene.hashes").read_text(encoding="ascii").strip()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass  # Never log intents, identities, request bodies or provider errors.
 
-        def _reply(self, code, data, mime="application/json; charset=utf-8"):
+        def _reply(self, code, data, mime="application/json; charset=utf-8", *, scene=False):
             if not isinstance(data, bytes):
                 data = json.dumps(data, ensure_ascii=False).encode("utf-8")
             csp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
@@ -200,6 +204,13 @@ def make_server(surface, chat=None, work=None, *, port=0, native_codex=None):
                 nonce = secrets.token_hex(24)
                 data = data.replace(b'<body ', ('<body data-demo-nonce="' + nonce + '" ').encode(), 1)
                 csp = csp.replace("script-src 'self'", "script-src 'self' 'nonce-" + nonce + "'") + "; frame-src 'self'"
+            if scene:
+                # The A4 scene is an opaque-origin document with no network access.
+                csp = ("default-src 'none'; script-src " + scene_hashes
+                       + "; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; "
+                         "base-uri 'none'; form-action 'none'; sandbox allow-scripts")
+            elif prism_worlds and self.path == "/" and "; frame-src " not in csp:
+                csp += "; frame-src 'self'"
             self.send_response(code)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
@@ -268,12 +279,21 @@ def make_server(surface, chat=None, work=None, *, port=0, native_codex=None):
                         self._reply(200, png, 'image/png')
                     except (ChatError, ValueError):
                         self._reply(404, {'error':'找不到目前工作區可讀取的圖片。'})
-                elif self.path in ("/", "/surface.js", "/surface.css", "/chat.js", "/chat.css",
-                                   "/organize.js", "/organize.css", "/reading.js", "/nexus.js", "/nexus.css", "/native-codex.js", "/native-codex.css", "/engineering-pilot.js", "/controlled-code.js", "/conversation-mode.js", "/conversation-workspace.js", "/conversation-workspace.css",
-                                   "/trace-workspace.js", "/trace-workspace.css", "/trace-liquid-metal.js"):
+                elif self.path == "/prism-scene.html" and prism_worlds:
+                    self._reply(200, scene_html, "text/html; charset=utf-8", scene=True)
+                elif self.path == "/tide.jpg":
+                    self._reply(200, (assets / "tide.jpg").read_bytes(), "image/jpeg")
+                elif self.path in ("/glass/rmapxy.png", "/glass/fmapxy.png", "/glass/fmask.png"):
+                    self._reply(200, (assets / self.path[1:]).read_bytes(), "image/png")
+                elif self.path in ("/", "/workspace-glass.js", "/surface.js", "/surface.css", "/chat.js", "/chat.css",
+                                   "/organize.js", "/organize.css", "/reading.js", "/nexus.js", "/nexus.css", "/native-codex.js", "/native-codex.css", "/engineering-pilot.js", "/controlled-code.js", "/conversation-mode.js", "/conversation-workspace.js", "/conversation-workspace.css", "/desktop.css",
+                                   "/trace-workspace.js", "/trace-workspace.css", "/trace-liquid-metal.js",
+                                   "/chat-presence.js", "/chat-presence.css", "/prism-worlds.js", "/prism-worlds.css"):
                     name = "index.html" if self.path == "/" else self.path[1:]
                     mime = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}[Path(name).suffix]
                     content = (assets / name).read_bytes()
+                    if prism_worlds and name == "index.html":
+                        content = content.replace(b'data-prism-enabled="false"', b'data-prism-enabled="true"', 1)
                     controlled = getattr(chat, "controlled_code", None)
                     if controlled is not None and name == "engineering-pilot.js":
                         content = controlled.served_asset  # Never execute generated code in the account-bearing page.

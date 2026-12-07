@@ -88,3 +88,132 @@
   const states=Object.freeze({UNKNOWN:'執行狀態未確認',CREATED:'正在準備',RUNNING:'執行中',CANCEL_REQUESTED:'停止待確認',CANCELLED:'已確認取消',FAILED:'執行失敗',RESULT_PENDING_REVIEW:'成果等待審查',ACCEPTED:'人類已接受',REJECTED:'人類已拒絕',REVISION_REQUESTED:'已記錄調整方向'});
   window.CompanionReading={markdown,result,states};
 })();
+
+/* Daily work cards and Markdown previews. Existing controllers own operations. */
+window.CompanionDaily = {
+  create({el,text,api,notice,refresh,context,isCurrent,invalidate}) {
+    const dailyLabels={
+      COMPLETE:'已核對本機結果', CLARIFY:'需要明確指定操作', REJECTED:'已拒絕', FAILED:'操作未完成',
+      PREVIEW_FAILED:'無法準備預覽', READY:'可準備 Markdown 預覽', AWAITING_SAVE:'等待確認寫入',
+      EXPIRED:'寫入確認已失效', SAVED:'已核對保存', UNKNOWN:'寫入結果未知',
+      CANCELLED:'已取消', INTERRUPTED:'工作已中斷', AWAITING_ANSWER:'等待完整回答',
+      RUNNING:'處理中', SAVING:'確認寫入結果中',
+    };
+    function dailyCard(chat, turn) {
+      const job=turn.daily_work, {account,origin}=context();
+      const card=text('section','');
+      card.dataset.dailyWork=turn.id;
+      card.className='daily-work-card';
+      card.append(text('strong',dailyLabels[job.step]||job.step));
+      const current=()=>isCurrent(chat,account,origin);
+      const controls=text('div','');controls.className='daily-work-actions';
+      let pending=false;
+      function addButton(parent, label, action, fields={}) {
+        const button=text('button',label);
+        button.type='button';button.className='secondary-button';
+        button.onclick=async()=>{
+          if(pending||!current())return;
+          pending=true;button.disabled=true;
+          try{
+            await api('daily-action',{chat,turn:turn.id,action,...fields});
+            if(current()){
+              invalidate();await refresh();
+              if(current())el('chat-messages').querySelector('[data-daily-work="'+turn.id+'"]')?.scrollIntoView?.({block:'nearest'});
+            }
+          }catch(e){
+            if(current()){
+              await refresh();
+              if(current())notice(action==='save'?e.message+' 請先核對原工作狀態與磁碟，避免重試。':e.message);
+            }
+          }finally{pending=false;button.disabled=false;}
+        };
+        parent.append(button);
+      }
+      const inspect=(parent,name,label)=>addButton(parent,label,'inspect',{name});
+      function showFile(result) {
+        card.append(text('p',result.path),text('p','SHA-256 '+result.sha256),previewOutput(result.text));
+      }
+      if(job.message)card.append(text('p',job.message));
+      if(job.step==='CLARIFY'){
+        card.append(text('p','可輸入「列出已保存成果」、「檢視 完整檔名」或「預覽回答 回答識別碼 的 Markdown」。請使用清單的完整檔名或已完成回答的識別碼。'));
+      }
+      if(job.kind==='list'&&job.step==='COMPLETE'){
+        card.append(text('p',job.result.length?'當次查詢的成果清單。選取檔名可讀取目前的磁碟內容。':'當次查詢沒有可檢視的 Markdown 成果。'));
+        if(job.result.length){
+          const items=text('div','');items.className='daily-output-list';
+          for(const item of job.result){
+            const row=text('p','');
+            inspect(row,item.name,item.name);
+            row.append(text('span',' · '+item.size+' bytes'));
+            items.append(row);
+          }
+          card.append(items);
+        }
+      }
+      if(job.kind==='inspect'&&job.result)showFile(job.result);
+      if(job.kind==='preview'){
+        if(job.generated)card.prepend(text('h3','Markdown 文件'));
+        if(job.answer!==turn.id){
+          const link=text('button','查看來源回答');link.type='button';link.className='text-button';
+          link.onclick=()=>el('chat-messages').querySelector('[data-turn="'+job.answer+'"]')?.scrollIntoView?.({block:'nearest'});
+          card.append(link);
+        }
+        if(job.step==='FAILED'&&turn.error)card.append(text('p',turn.error));
+        if(job.preview){
+          if(job.step==='AWAITING_SAVE'||job.step==='EXPIRED'){
+            card.append(text('p','檔名 '+job.preview.name),text('p',job.preview.path),
+              text('p','SHA-256 '+job.preview.sha256),previewOutput(job.preview.text));
+          }
+          if(job.step==='AWAITING_SAVE'&&job.grant){
+            addButton(controls,'確認寫入 Markdown','save',{token:job.grant});
+            addButton(controls,'取消寫入','cancel',{token:job.grant});
+          }
+          if(job.step==='SAVED'){
+            card.append(text('p',job.receipt.path),text('p','SHA-256 '+job.receipt.sha256));
+          }
+          if(job.step==='UNKNOWN'){
+            card.append(text('p','目的地：'+job.preview.path+'。請查驗目前檔案。'));
+          }
+          if(['SAVED','UNKNOWN','FAILED'].includes(job.step)){
+            inspect(controls,job.preview.name,job.generated&&job.step==='SAVED'?'開啟 Markdown':'查驗磁碟成果');
+          }
+        }
+        if(['READY','EXPIRED','PREVIEW_FAILED'].includes(job.step)){
+          addButton(controls,'準備 Markdown 預覽','prepare');
+        }
+      }
+      if(job.checked){
+        const compare=job.receipt?.sha256||job.preview?.sha256;
+        card.append(text('p',!compare?'磁碟讀回':compare===job.checked.sha256?'磁碟內容與工作預覽相符。':'磁碟內容與工作預覽不同。'));
+        showFile(job.checked);
+        if(job.generated&&job.step==='SAVED'){
+          const download=text('button','下載 Markdown');
+          download.type='button';download.className='text-button';
+          download.onclick=()=>{
+            const link=text('a',''), url=URL.createObjectURL(new Blob([job.checked.text],{type:'text/markdown;charset=utf-8'}));
+            link.href=url;link.download=job.checked.name;link.click();
+            setTimeout(()=>URL.revokeObjectURL(url),1000);
+          };
+          controls.append(download);
+        }
+      }
+      if(job.read_error)card.append(text('p',job.read_error));
+      card.append(controls);
+      return card;
+    }
+
+    function previewOutput(value){
+      if(!window.NexusConversation?.integrated){
+        const content=text('pre',value);content.className='chat-source-text';return content;
+      }
+      const view=text('div',''),reading=text('article',''),raw=text('details','');
+      view.className='desktop-output-reading';
+      window.CompanionReading.markdown(reading,value);
+      const source=text('pre',value);source.className='chat-source-text';
+      raw.append(text('summary','核對原始 Markdown'),source);
+      view.append(reading,raw);
+      return view;
+    }
+    return {dailyLabels,dailyCard,previewOutput};
+  }
+};

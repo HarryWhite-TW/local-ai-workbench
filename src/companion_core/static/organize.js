@@ -12,7 +12,7 @@
   }
   function active(){return context!==null;}
   function reset(){
-    window.NexusConversation?.organizeClosed();
+    window.NexusConversation?.organizeClosed?.();
     generation++;context=null;requestId=null;
     if(el('organize-panel'))el('organize-panel').hidden=true;
     if(el('chat-form'))el('chat-form').dataset.organizing='false';
@@ -28,7 +28,7 @@
     el('chat-form').dataset.organizing='true';
     el('organize-open').setAttribute('aria-expanded','true');
     el('organize-start').disabled=true;el('organize-choose').disabled=false;
-    window.NexusConversation?.organizeOpened();
+    window.NexusConversation?.organizeOpened?.();
     el('organize-files').click();
   }
   function button(label,action){
@@ -110,7 +110,7 @@
       if(job.thread_id&&job.turn_id)control('核對分析結果',()=>act('reconcile',{id:job.id}));
     }
     if(job.state==='FAILED')box.append(make('p','沒有建立副本。可檢查所選文件後，從輸入區重新開始。'));
-    window.NexusConversation?.organizationCard(box,job);
+    window.NexusConversation?.organizationCard?.(box,job);
     return box;
   }
   async function submit(){

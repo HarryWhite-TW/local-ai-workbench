@@ -217,10 +217,10 @@ class CodexWorkAgent:
             instructions += PROJECT_RULES + MEMORY_RULES
         collaboration = getattr(chat, "work", None)
         if getattr(collaboration, "natural_only", False):
-            from .native_collaboration import SCOPES, scope_contract
+            from .native_collaboration import OFFER_SCOPES, offer_contract
             instructions += COLLABORATION_RULES
             instructions += "\n主機唯讀工作契約（供提出方案前核對）：" + json.dumps(
-                [scope_contract(scope) for scope in SCOPES], ensure_ascii=False)
+                [offer_contract(scope) for scope in OFFER_SCOPES], ensure_ascii=False)
         else:
             collaboration = None
         history = [ModelRequest(parts=[UserPromptPart(message["content"])]) if message["role"] == "user"
@@ -400,11 +400,11 @@ class CodexWorkAgent:
                     event = {"tool":"propose_readonly_diagnosis", "decision":"not_available"}
                     audit["tools"].append(event)
                     if (draft is not None or memory_draft or chosen or turn["question"] == ""
-                            or local_only(turn["question"]) or scope not in SCOPES):
+                            or local_only(turn["question"]) or scope not in OFFER_SCOPES):
                         return {"decision":"not_available"}
                     draft = (scope, goal)
                     event.update(scope=scope, decision="preview_only")
-                    return {"decision":"preview_only", "contract":scope_contract(scope), "execution_started":False}
+                    return {"decision":"preview_only", "contract":offer_contract(scope), "execution_started":False}
 
             @agent.tool_plain
             def search_works(query: str = "") -> list[dict]:

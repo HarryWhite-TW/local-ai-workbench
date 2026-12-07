@@ -52,6 +52,37 @@ def confirm(work, p, token, authority="READ_ONLY"):
     return work.confirm({"id":p["id"],"approval":token,"authority":authority})
 
 
+def test_work_index_locates_unapproved_proposals_without_revealing_other_context(host):
+    chat, work, _ = host
+    local_chat, current = propose(host)
+    foreign_chat, _ = propose(host)
+    foreign_workspace, _ = propose(host)
+    with chat.connect() as db:
+        db.execute("UPDATE chats SET account=?,title=? WHERE id=?", ("other-owner", "private", foreign_chat))
+        db.execute("UPDATE chats SET workspace=? WHERE id=?", ("other-workspace", foreign_workspace))
+    result = []
+    work.respond("work-index", {}, result.append)
+    assert result == [{"account": OWNER, "workspace": chat.workspace, "works": [{
+        "id": current["id"], "chat": local_chat, "title": "試用",
+        "label": "專案知識版本與會話", "state": "AWAITING_AUTHORIZATION",
+        "phase": "AWAITING_AUTHORIZATION", "task": None,
+    }]}]
+    assert work.pending == {}
+    with pytest.raises(ChatError):
+        work.respond("work-index", {"chat": foreign_chat}, result.append)
+
+
+def test_work_index_rejects_unconfirmed_login_even_with_a_selected_owner(host, monkeypatch):
+    chat, work, _ = host
+    propose(host)
+    snapshot = chat.auth.snapshot()
+    monkeypatch.setattr(chat.auth, "snapshot", lambda: {
+        **snapshot, "accounts": [{**snapshot["accounts"][0], "signed_in": False}],
+    })
+    with pytest.raises(ChatError, match="登入身分未確認"):
+        work.work_index()
+
+
 def test_host_contract_and_new_turn_invalidate_preview(host, monkeypatch):
     chat, work, _ = host
     chat_id, p = propose(host)

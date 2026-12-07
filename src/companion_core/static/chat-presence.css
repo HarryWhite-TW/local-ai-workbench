@@ -1,0 +1,279 @@
+/* Optical layers and timing adapted from the supplied Living Crystal 03 prototype. */
+body[data-desktop-experience="true"][data-route="chat"] #chat-space:has(#chat-presence:not([hidden])) {
+  /* The conversation and work body scroll independently of the fixed header. */
+  overflow:clip;
+}
+#chat-presence {
+  --crystal-scale:.62;
+  position:relative;
+  display:block;
+  flex:0 0 85px;
+  block-size:54px;
+  pointer-events:none;
+}
+.chat-heading:has(#chat-presence:not([hidden])) .chat-identity {
+  display:flex;
+  align-items:center;
+  min-width:0;
+}
+.chat-heading:has(#chat-presence:not([hidden])) .chat-identity-copy { min-width:0 }
+.chat-heading:has(#chat-presence:not([hidden])) .chat-presence-title {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:0 11px;
+}
+#chat-presence-label {
+  color:var(--accent);
+  font-size:12px;
+  font-weight:650;
+  line-height:1.25;
+  white-space:nowrap;
+}
+#chat-presence[data-state="idle"] ~ .chat-identity-copy #chat-presence-label { color:var(--muted) }
+.crystal-stage {
+  position:absolute;
+  inset:calc(50% + 11px) auto auto 50%;
+  width:200px;
+  height:200px;
+  display:grid;
+  place-items:center;
+  isolation:isolate;
+  transform:translate(-50%,-50%) scale(var(--crystal-scale));
+}
+.crystal-stage > * { grid-area:1/1 }
+.crystal-halo {
+  width:176px;
+  height:176px;
+  border-radius:50%;
+  background:radial-gradient(circle,#ffffffb0 0,#e4f8ff88 25%,#b8e2ff35 46%,transparent 70%);
+  animation:crystal-breathe 4.8s ease-in-out infinite;
+}
+.crystal-shadow {
+  width:76px;
+  height:14px;
+  position:absolute;
+  top:157px;
+  border-radius:50%;
+  background:#4d739650;
+  filter:blur(8px);
+  animation:crystal-shadow-float 4.2s ease-in-out infinite;
+}
+.crystal-float {
+  position:relative;
+  width:102px;
+  height:102px;
+  display:grid;
+  place-items:center;
+  animation:crystal-idle-sway 4.2s ease-in-out infinite;
+}
+.crystal-orb {
+  width:102px;
+  height:102px;
+  position:relative;
+  overflow:hidden;
+  border-radius:50%;
+  background:radial-gradient(ellipse at 28% 20%,#fff 0,#f4fbffdf 13%,transparent 37%),
+    radial-gradient(ellipse at 76% 72%,#a4dcffcc,transparent 52%),
+    radial-gradient(ellipse at 28% 78%,#6292bd75,transparent 65%),
+    linear-gradient(140deg,#c7dfef,#eaf8ff91 43%,#80a7c985 80%,#eaf8ff);
+  border:1px solid #ffffffd9;
+  box-shadow:inset 0 2px 4px white,inset -5px -7px 12px #477da540,inset 4px 0 6px #fff9,0 10px 27px #49799e44;
+  transition:box-shadow .8s,filter .8s;
+}
+.crystal-liquid {
+  position:absolute;
+  inset:-24%;
+  border-radius:40%;
+  background:conic-gradient(from 30deg,transparent,#eaffff9e 55deg,transparent 120deg,#8fc7ecb0 195deg,
+    transparent 250deg,#fbffffdd 300deg,transparent);
+  filter:blur(7px);
+  animation:crystal-rotate 11s linear infinite;
+  mix-blend-mode:screen;
+}
+.crystal-shine {
+  position:absolute;
+  width:145%;
+  height:32%;
+  top:28%;
+  left:-24%;
+  transform:rotate(-35deg);
+  background:linear-gradient(180deg,transparent,#ffffffab,transparent);
+  filter:blur(3px);
+  animation:crystal-glint 6.5s ease-in-out infinite;
+}
+.crystal-rim {
+  position:absolute;
+  inset:3px;
+  border:1px solid #ffffff80;
+  border-top-color:#fff;
+  border-bottom-color:#7899b455;
+  border-radius:50%;
+}
+.crystal-orbit {
+  width:135px;
+  height:135px;
+  border:1.5px solid #577c9933;
+  border-top-color:#fff;
+  border-right-color:#4387af8c;
+  border-radius:50%;
+  opacity:0;
+  animation:crystal-rotate 3s linear infinite paused;
+  transition:opacity .35s;
+}
+.crystal-wave {
+  width:107px;
+  height:107px;
+  border:2px solid #fff;
+  border-radius:50%;
+  opacity:0;
+}
+.crystal-check {
+  position:absolute;
+  inset:0;
+  display:grid;
+  place-items:center;
+  opacity:0;
+  transform:scale(.55);
+  transition:opacity .25s,transform .45s cubic-bezier(.2,1.6,.4,1);
+}
+.crystal-spark {
+  position:absolute;
+  top:50%;
+  left:50%;
+  width:5px;
+  height:5px;
+  border-radius:50%;
+  background:#faffff;
+  box-shadow:0 0 9px 2px #d4fffa;
+  opacity:0;
+}
+.crystal-spark:nth-child(1) { --x:79px; --y:-47px }
+.crystal-spark:nth-child(2) { --x:-81px; --y:-33px }
+.crystal-spark:nth-child(3) { --x:35px; --y:78px }
+.crystal-spark:nth-child(4) { --x:-49px; --y:65px }
+.crystal-spark:nth-child(5) { --x:12px; --y:-85px }
+.crystal-spark:nth-child(6) { --x:90px; --y:17px }
+.crystal-flow {
+  position:absolute;
+  top:165px;
+  width:54px;
+  height:3px;
+  border-radius:6px;
+  background:#4e7b9c20;
+  overflow:hidden;
+  opacity:0;
+  transition:opacity .4s;
+}
+.crystal-flow::before {
+  content:"";
+  display:block;
+  width:45%;
+  height:100%;
+  background:linear-gradient(90deg,transparent,#fff,transparent);
+  animation:crystal-flow 1.4s ease-in-out infinite alternate paused;
+}
+#chat-presence[data-state="thinking"] .crystal-float {animation:crystal-think-sway 2.8s ease-in-out infinite}
+#chat-presence[data-state="working"] .crystal-float {animation:crystal-work-pulse 2.2s ease-in-out infinite}
+#chat-presence:is([data-state="thinking"],[data-state="working"]) .crystal-orbit {opacity:1;animation-play-state:running}
+#chat-presence[data-state="thinking"] .crystal-halo {animation-duration:2.5s}
+#chat-presence[data-state="thinking"] .crystal-liquid {animation-duration:5s}
+#chat-presence[data-state="working"] .crystal-liquid {animation-duration:3s}
+#chat-presence[data-state="working"] .crystal-orbit {animation-duration:1.8s}
+#chat-presence[data-state="working"] .crystal-flow {opacity:1}
+#chat-presence[data-state="working"] .crystal-flow::before {animation-play-state:running}
+#chat-presence[data-state="complete"] .crystal-float {
+  animation:crystal-success-hop 1.15s cubic-bezier(.25,.65,.35,1) both,crystal-settled-sway 5.2s 1.15s ease-in-out infinite;
+}
+#chat-presence[data-state="complete"] .crystal-shadow {
+  animation:crystal-success-shadow 1.15s ease both,crystal-shadow-float 5.2s 1.15s ease-in-out infinite;
+}
+#chat-presence[data-state="complete"] .crystal-orb {
+  filter:hue-rotate(-27deg);
+  box-shadow:inset 0 2px 5px white,inset -5px -7px 12px #439d9450,0 0 30px #d8fff5b0,0 12px 28px #49799e33;
+}
+#chat-presence[data-state="complete"] .crystal-halo {
+  background:radial-gradient(circle,#f8fff9d0,#c9ffeb60 35%,transparent 70%);
+  animation:crystal-arrival-halo 1.25s ease-out,crystal-breathe 5.2s 1.25s ease-in-out infinite;
+}
+#chat-presence[data-state="complete"] .crystal-wave {animation:crystal-wave 1.05s .48s ease-out both}
+#chat-presence[data-state="complete"] .crystal-wave + .crystal-wave {animation-delay:.68s}
+#chat-presence[data-state="complete"] .crystal-check {opacity:1;transform:scale(1);transition-delay:.47s}
+#chat-presence[data-state="complete"] .crystal-spark {animation:crystal-spark 1.05s .44s ease-out both}
+#chat-presence[data-state="complete"] .crystal-liquid {animation-duration:15s}
+
+@keyframes crystal-idle-sway {
+  0%,100% {transform:translate(-3px,0) rotate(-5deg)}
+  25% {transform:translate(6px,-9px) rotate(7deg)}
+  50% {transform:translate(1px,-2px) rotate(1deg)}
+  75% {transform:translate(-6px,-8px) rotate(-7deg)}
+}
+@keyframes crystal-think-sway {
+  0%,100% {transform:translate(-3px,-2px) rotate(-4deg)}
+  50% {transform:translate(3px,-7px) rotate(4deg)}
+}
+@keyframes crystal-work-pulse {
+  0%,100% {transform:translateY(-2px) scale(.98)}
+  50% {transform:translateY(-6px) scale(1.04)}
+}
+@keyframes crystal-success-hop {
+  0% {transform:translateY(0) scale(1)}
+  16% {transform:translateY(6px) scale(1.09,.88) rotate(-6deg)}
+  42% {transform:translateY(-27px) scale(.96,1.06) rotate(8deg)}
+  65% {transform:translateY(4px) scale(1.10,.92) rotate(-4deg)}
+  82% {transform:translateY(-9px) scale(.98,1.02) rotate(3deg)}
+  100% {transform:translateY(0) scale(1) rotate(0)}
+}
+@keyframes crystal-settled-sway {
+  0%,100% {transform:translate(0,0) rotate(0)}
+  50% {transform:translate(2px,-5px) rotate(3deg)}
+}
+@keyframes crystal-success-shadow {
+  0%,100% {transform:scale(1);opacity:.6}
+  42% {transform:scale(.57);opacity:.23}
+  65% {transform:scale(1.12);opacity:.7}
+  82% {transform:scale(.8);opacity:.4}
+}
+@keyframes crystal-shadow-float {
+  0%,100% {transform:scale(1);opacity:.6}
+  50% {transform:scale(.78);opacity:.3}
+}
+@keyframes crystal-breathe {
+  0%,100% {transform:scale(.94);opacity:.7}
+  50% {transform:scale(1.12);opacity:1}
+}
+@keyframes crystal-rotate {to {transform:rotate(360deg)}}
+@keyframes crystal-glint {
+  0%,100% {translate:-18px 14px;opacity:.3}
+  50% {translate:15px -13px;opacity:.85}
+}
+@keyframes crystal-flow {to {transform:translateX(125%)}}
+@keyframes crystal-arrival-halo {
+  0% {transform:scale(.75);opacity:.5}
+  45% {transform:scale(1.4);opacity:1}
+  100% {transform:scale(1);opacity:.8}
+}
+@keyframes crystal-wave {
+  0% {transform:scale(.8);opacity:0}
+  25% {opacity:.7}
+  100% {transform:scale(1.65);opacity:0}
+}
+@keyframes crystal-spark {
+  0% {transform:translate(0,0) scale(.3);opacity:0}
+  30% {opacity:1}
+  100% {transform:translate(var(--x),var(--y)) scale(.5);opacity:0}
+}
+#chat-presence[data-suspended] :is(*,*::before),
+body:has(dialog:modal) #chat-presence :is(*,*::before) {animation-play-state:paused!important}
+body[data-motion="reduced"] #chat-presence :is(*,*::before) {animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){
+  #chat-presence :is(*,*::before) {animation:none!important;transition:none!important}
+}
+@media(max-width:780px){
+  #chat-presence {--crystal-scale:.49;flex-basis:65px;block-size:47px}
+}
+@media(forced-colors:active){
+  #chat-presence .crystal-orb {background:Canvas;border-color:CanvasText;filter:none}
+  #chat-presence .crystal-stage :is(.crystal-liquid,.crystal-shine,.crystal-halo,.crystal-wave,.crystal-sparks){display:none}
+  #chat-presence .crystal-check path {stroke:CanvasText}
+}

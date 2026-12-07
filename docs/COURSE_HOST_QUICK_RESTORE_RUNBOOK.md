@@ -164,3 +164,24 @@ A successful wrapper run should print:
     NO_LIVE_ACCEPTANCE_NO_DISPATCHER_NO_RUNNER_NO_CODEX_TASK_NO_GITHUB_WRITE
 
 If these markers are missing, treat the result as incomplete evidence.
+
+## Prism Worlds preservation checkpoint (2026-12-07)
+
+This is an engineering checkpoint, not a V5.7 release or a replacement for HL-10. Windows is required for the native workflow. Start in a new directory, not an existing daily installation:
+
+```powershell
+git clone --branch nexus-prism-integration-checkpoint-20261207 --single-branch https://github.com/HarryWhite-TW/local-ai-workbench.git nexus-prism-checkpoint
+Set-Location nexus-prism-checkpoint
+git rev-parse HEAD
+```
+
+For exact restoration, use the owner's separately stored private `01-Windows-Candidate-Exact.zip`. Extract it into a new directory, verify `CANDIDATE-SHA256.json`, then work from its `candidate` folder. It includes the exact scene and tide image, which are not publicly mirrored here pending redistribution clearance. Do not copy the old session state, browser profile, credentials, or database. Connect using the destination computer's own existing account if needed.
+
+Use a dedicated Windows Python environment from `requirements-companion-lock.txt`, and check Python imports, browser/WebGL, and port 47767 before running. The original parent batch launcher expects the original sibling environment; on a different machine, point to your own Python executable and run from the recovered `candidate` directory:
+
+```powershell
+& 'C:\path\to\venv\Scripts\python.exe' -I -B -X utf8 -c "import sys; sys.path.insert(0, '.'); from src.companion_core.daily import main; raise SystemExit(main())" --natural-engineering-collaboration --prism-worlds --port 47767 --no-browser
+```
+
+Open http://127.0.0.1:47767/ in a separate Chrome window. The first GPU shader compile may take longer. New state/credentials are deliberately not recreated by the archive. Exact authenticated native diagnosis depends on the existing Windows verified runtime, account and local instructions; do not defeat that check if unavailable. The preserved review is evidence, not an instruction to rerun the original proposal.
+

@@ -37,11 +37,14 @@ SOURCE_FILES = {
     "launcher": "src/companion_core/daily.py",
     "catalog-evidence": "docs/hl06-catalog-evidence.md",
     "knowledge": "src/companion_core/project_knowledge.py",
+    "catalog": "src/companion_core/model_catalog.py",
 }
 SCOPES = {
     "model-catalog": ["chat-ui", "conversation", "agent", "launcher", "catalog-evidence"],
     "knowledge-lifecycle": ["knowledge", "conversation", "launcher"],
+    "model-catalog-v2": ["chat-ui", "conversation", "agent", "launcher", "catalog-evidence", "catalog"],
 }
+OFFER_SCOPES = {"model-catalog":"model-catalog-v2", "knowledge-lifecycle":"knowledge-lifecycle"}
 EXCERPTS = {
     "chat-ui": (("function updateEffort()", 0, 18), ("data.models.find(", 10, 14),
                 ("const payload={chat:origin", 10, 18)),
@@ -52,10 +55,27 @@ EXCERPTS = {
               ("model_settings=", 3, 9), ("result.response.model_name != model_name", 5, 11)),
     "launcher": (("knowledge_mode = ", 6, 14), ("from .codex_work_agent import CodexWorkAgent", 5, 19)),
 }
+CATALOG_EXCERPTS = {
+    **EXCERPTS,
+    "chat-ui": EXCERPTS["chat-ui"] + (
+        ("const catalogChoices=new Map()", 0, 26),
+        ("const hasSource=chosen().length>0", 0, 10),
+        ("if(state?.model_catalog&&!catalogChoices.has(id))", 0, 5),
+        ("async function loadModels(data)", 0, 13),
+        ("el('chat-model').onchange=", 0, 12)),
+    "conversation": EXCERPTS["conversation"] + (
+        ("token = None if self.codex_agent else", 0, 29), ("def _run(", 0, 7)),
+    "agent": EXCERPTS["agent"] + (("turn = db.execute(\"SELECT chat,question,model", 1, 11),),
+    "launcher": EXCERPTS["launcher"] + (("agent.model_catalog = CodexCatalog(", 3, 7),),
+    "catalog": (("MAX_AGE =", 0, 1), ("PROVIDER_EVIDENCE =", 0, 4),
+                ("def supported_efforts()", 0, 5), ("def model_slug(", 0, 2),
+                ("def read_catalog(", 0, 27), ("class CodexCatalog:", 0, 84)),
+}
 DESCRIPTION = ("Codex App Server 0.162.1 · Plus · GPT-6.1 Terra Medium · "
                "Windows MXC 唯讀。選定快照、工作說明及列出的 Codex 協作規則會送往 Codex。"
                "不執行產品、測試、安裝、模型可用性試跑或外部查詢。180 秒內會停止等待，失敗不重派。")
-SCOPE_TITLES = {"model-catalog":"模型與推理強度", "knowledge-lifecycle":"專案知識版本與會話"}
+SCOPE_TITLES = {"model-catalog":"模型與推理強度", "knowledge-lifecycle":"專案知識版本與會話",
+                "model-catalog-v2":"模型與推理強度"}
 DELIVERABLE = "對照選定快照的行號，整理可核對的發現、建議及尚待驗證事項。"
 LIMITS = "只分析所列快照。無法核對即時 Git 版本、未提交差異、其他檔案、服務端狀態或測試結果。"
 
@@ -64,7 +84,13 @@ def scope_contract(scope):
     return {"scope":scope, "title":SCOPE_TITLES[scope], "authority":"READ_ONLY",
             "operation":"唯讀分析固定程式快照。批准後才將快照與工作說明送至已登入的原生 Codex。",
             "deliverable":DELIVERABLE, "limits":LIMITS,
-            "sources":[{"name":SOURCE_FILES[key], "excerpt":key in EXCERPTS} for key in SCOPES[scope]]}
+            "sources":[{"name":SOURCE_FILES[key], "excerpt":key in (
+                CATALOG_EXCERPTS if scope == "model-catalog-v2" else EXCERPTS)}
+                       for key in SCOPES[scope]]}
+
+
+def offer_contract(scope):
+    return scope_contract(OFFER_SCOPES[scope])
 
 
 FIELDS = ("public_summary", "findings", "recommendation", "limits")
@@ -91,8 +117,8 @@ def instruction_record(raw):
             "bytes":len(raw), "sha256":sha256(raw).hexdigest(), "text":text}
 
 
-def project_excerpt(record):
-    windows = EXCERPTS.get(record["key"])
+def project_excerpt(record, windows=None):
+    windows = EXCERPTS.get(record["key"]) if windows is None else windows
     if not windows:
         return record
     lines = record["text"].splitlines()
@@ -205,24 +231,31 @@ class NativeCollaboration(NativeWork):
     def capture(self, workspace, selection):
         if workspace != self.chat.workspace:
             raise ChatError("診斷工作區不符。")
-        records = [project_excerpt(record) for record in capture_sources(REPOSITORY, selection, SOURCE_FILES)]
+        records = capture_sources(REPOSITORY, selection, SOURCE_FILES)
+        if selection == SCOPES["model-catalog-v2"]:
+            records = [project_excerpt(record, CATALOG_EXCERPTS.get(record["key"])) for record in records]
+        else:
+            records = [project_excerpt(record) for record in records]
         with instruction_path().open("rb") as stream:
             return records + [instruction_record(stream.read(INSTRUCTION_LIMIT + 1))]
 
     def offer(self, chat_id, turn_id, scope, goal):
-        if scope not in SCOPES or self.chat.busy != {"chat":chat_id, "turn":turn_id}:
+        if scope not in OFFER_SCOPES or self.chat.busy != {"chat":chat_id, "turn":turn_id}:
             raise ChatError("此回合不能建立這項診斷。")
         goal = self._text(goal, 1200)
         if PRIVATE.search(goal) or SENSITIVE_TEXT.search(goal):
             raise ChatError("診斷說明有路徑或敏感內容，請只描述工程需求。")
         self._conversation(chat_id)
+        # Only new offers use the complete catalog contract. Stored selections
+        # continue to resolve to their original paths and excerpt rules.
+        selection = SCOPES[OFFER_SCOPES[scope]]
         ident = str(uuid4())
         with self.lock, self.chat.connect() as db:
             if db.execute("SELECT 1 FROM work_proposals WHERE turn=?", (turn_id,)).fetchone():
                 raise ChatError("此回合已有工程預覽。")
             db.execute("""INSERT INTO work_proposals(id,chat,turn,goal,expected,selection,created)
                         VALUES(?,?,?,?,?,?,?)""", (ident, chat_id, turn_id, goal, DELIVERABLE,
-                                                   json.dumps(SCOPES[scope]), now()))
+                                                   json.dumps(selection), now()))
             db.execute("INSERT INTO native_work(proposal,state,updated) VALUES(?,?,?)", (ident,"CREATED",now()))
         return ident
 
@@ -279,8 +312,40 @@ class NativeCollaboration(NativeWork):
                 db.execute("UPDATE work_proposals SET approval=NULL,stopped='DECLINED' WHERE id=?", (p["id"],))
             return {"state":"DECLINED"}
 
+    def work_index(self):
+        # Index rows only locate the owning conversation. Approval and full
+        # evidence remain bound to the original proposal in that conversation.
+        with self.chat.lock, self.chat.connect() as db:
+            owner = self.chat._project_owner(db)
+            workspace = self.chat.workspace
+            auth = self.chat.auth.snapshot()
+            if (auth["active"] != owner or auth["pending"] or
+                    not any(row["id"] == owner and row["signed_in"] for row in auth["accounts"])):
+                raise ChatError("目前登入身分未確認，無法讀取工作紀錄。")
+            rows = db.execute(
+                """SELECT p.id, c.title FROM work_proposals p
+                   JOIN native_work n ON n.proposal=p.id
+                   JOIN chats c ON c.id=p.chat
+                   WHERE c.account=? AND c.workspace=?
+                   ORDER BY p.created DESC, p.rowid DESC LIMIT 60""",
+                (owner, workspace),
+            ).fetchall()
+            result = []
+            for row in rows:
+                work = self.describe(self._get(row["id"]))
+                result.append({
+                    "id":work["id"], "chat":work["chat"], "title":row["title"],
+                    "label":work["contract"]["title"], "state":work["state"],
+                    "phase":work["phase"], "task":work["task_id"],
+                })
+            return {"account": owner, "workspace": workspace, "works": result}
+
     def respond(self, action, body, emit):
-        if action == "work-decline":
+        if action == "work-index":
+            if body:
+                return self._invalid()
+            emit(self.work_index())
+        elif action == "work-decline":
             emit(self.decline(body))
         elif action in ("work-revise", "work-reconcile", "work-draft-visibility"):
             raise ChatError("這項唯讀診斷只使用本機保存的工作結果，不會重派或接回原生對話。")

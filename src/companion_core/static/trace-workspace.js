@@ -27,7 +27,7 @@
   }
 
   function canRender() {
-    return Boolean(stage?.isConnected && inView && enabled && !failed &&
+    return Boolean(body.dataset.desktopExperience!=='true' && stage?.isConnected && inView && enabled && !failed &&
       !document.hidden && !suspended && !reduced.matches &&
       body.dataset.motion !== 'reduced' && body.dataset.quality !== 'low');
   }

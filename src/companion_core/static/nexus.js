@@ -2,7 +2,10 @@
 (() => {
   if(document.body.dataset.workEnabled!=='true')return;
   const el=id=>document.getElementById(id),body=document.body;
+  const desktop=body.dataset.naturalWork==='true';
   const titles={overview:'總覽',project:'專案情境',chat:'對話',work:'工作',execute:'執行',monitor:'監控',documents:'文件',links:'連結',navigator:'星系導覽'};
+  const prism=window.PrismWorlds;
+  if(prism)Object.assign(titles,{prism:'Prism Worlds'},prism.routes);
   const names=window.CompanionReading.states;
   const concepts={
     monitor:['讓狀態清楚可見。','系統健康、資源與長期監控尚未接通。單一工作的已回報事件，仍可從「工作 → 觀察」閱讀。','沒有背景監控、資源用量數字或推定的健康狀態。'],
@@ -12,6 +15,7 @@
   let projectData=null,projectEpoch=0,projectLoading=false,projectStamp='';
   const text=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n;};
   body.dataset.nexus='true';
+  if(desktop)el('documents-title').nextElementSibling.textContent='閱讀原文，將已核對的名稱或節錄帶回對話。';
   el('chat-question').setAttribute('aria-describedby','nexus-draft-note');
   const draftNote=text('small','支援的日用入口會將草稿與偏好加密保存於本機，依帳戶與工作區隔離；請以輸入框的保存狀態為準。資料分享仍須重新選取與預覽。');
   draftNote.id='nexus-draft-note';draftNote.className='nexus-footnote';el('help-dialog').append(draftNote);
@@ -62,7 +66,7 @@
     if(innerWidth<=780)setSidebar(open?'expanded':'collapsed');
   }
   function go(next,fromCompanion=false,replace=false,taskId='') {
-    if(!titles[next])next='overview';
+    if(!titles[next])next=desktop?'chat':'overview';
     if(syncing)return;syncing=true;++navigation;++projectEpoch;scrollRestore=0;
     window.closeCompanionFloating?.(false);
     if(route!==next||taskId)window.companionClearSourceConsent?.();
@@ -82,22 +86,26 @@
       el('nexus-concept-title').textContent=heading;el('nexus-concept-description').textContent=description;el('nexus-concept-boundary').textContent=boundary;
       el('nexus-concept-art').textContent=next==='navigator'?'◎':{monitor:'⌁',documents:'▤',links:'↗'}[next];
     }
-    const target=next==='chat'?'chat-title':next==='work'?'task-title':next==='project'?'project-title':next==='overview'?'nexus-home-title':next==='execute'?'nexus-execute-title':next==='documents'?'documents-title':next==='links'?'links-title':'nexus-concept-title';
+    if(desktop)el('desktop-work-index').hidden=next!=='work'||!!taskId;
+    const target=prism?.routes[next]?'prism-space-title':next==='prism'?'prism-title':next==='chat'?'chat-title':next==='work'?(desktop&&!taskId?'desktop-index-title':'task-title'):next==='project'?'project-title':next==='overview'?'nexus-home-title':next==='execute'?'nexus-execute-title':next==='documents'?'documents-title':next==='links'?'links-title':'nexus-concept-title';
     el('skip-main').href='#'+target;el('skip-main').textContent='跳至'+titles[next];
     const chatId=next==='chat'?window.companionChatSelection?.():'';
     const hash='#'+next+(taskId?'?task='+encodeURIComponent(taskId):chatId?'?chat='+encodeURIComponent(chatId):'');
     if(!restoring&&location.hash!==hash)history[replace?'replaceState':'pushState'](null,'',hash);
+    prism?.navigate(next);
     if(!fromCompanion)el(target).focus({preventScroll:true});
     syncing=false;
     if(next==='project'){projectStamp='';clearProject('正在確認目前專案…');void loadProject();}
     resourceNavigation(next);
+    if(desktop&&next==='work'&&!taskId)void loadDesktopIndex();
   }
+  if(prism)window.nexusNavigate=go;
   for(const b of document.querySelectorAll('[data-route]'))b.addEventListener('click',()=>go(b.dataset.route));
   window.addEventListener('companion-space',e=>go(e.detail,true));
   async function restoreRoute() {
     const [next,query]=location.hash.slice(1).split('?'),params=new URLSearchParams(query);
     const top=history.state?.workY||0;
-    restoring=true;go(next||'overview',false,true,params.get('task')||'');
+    restoring=true;go(next||(prism?.entry()||'overview'),false,true,params.get('task')||'');
     restoring=false;const mine=navigation;scrollRestore=mine;
     if(next==='work'&&params.get('task'))await window.openCompanionWork(params.get('task'));
     if(next==='chat')window.openCompanionChat?.(params.get('chat')||'');
@@ -130,7 +138,77 @@
     el('nexus-focus').setAttribute('aria-pressed',String(focus));el('nexus-focus').textContent=focus?'顯示導覽':'專注模式';
     window.dispatchEvent(new Event('nexus-layout'));
   };
+  function desktopIndexOwner(){
+    const owner=window.companionProjectStatus?.();
+    return owner?.workIndexReady && owner.account && owner.workspace &&
+      !current.offline && current.workspace===owner.workspace?owner:null;
+  }
+  function sameIndexOwner(first,second){
+    return first?.account===second?.account && first?.workspace===second?.workspace;
+  }
+  let indexRead=0,indexEpoch=0,indexOwner=null;
+  function updateDesktopIndexOwner(){
+    if(!desktop)return;
+    const owner=desktopIndexOwner();
+    if(sameIndexOwner(indexOwner,owner))return;
+    indexOwner=owner;++indexEpoch;
+    el('desktop-index-list').replaceChildren();
+    el('desktop-index-status').textContent='工作紀錄身分尚未確認。';
+    if(owner&&route==='work'&&body.dataset.workDetail==='false')void loadDesktopIndex();
+  }
+  async function desktopIndex(owner){
+    const result=await fetch('/api/chat/work-index',{
+      method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-Companion-UI':'1'},body:'{}'
+    });
+    if(!result.ok)throw Error('無法核對目前帳戶的工作紀錄。');
+    const data=await result.json();
+    if(!sameIndexOwner(data,owner)||!Array.isArray(data.works))throw Error('工作紀錄身分不一致。');
+    return data.works;
+  }
+  async function loadDesktopIndex(){
+    const owner=desktopIndexOwner(),epoch=indexEpoch,stamp=++indexRead,location=navigation;
+    const list=el('desktop-index-list'),status=el('desktop-index-status');
+    list.replaceChildren();
+    if(!owner){status.textContent='工作紀錄身分尚未確認。';return;}
+    const valid=()=>epoch===indexEpoch&&stamp===indexRead&&location===navigation&&sameIndexOwner(owner,desktopIndexOwner());
+    status.textContent='正在讀取工作紀錄…';
+    try{
+      const entries=await desktopIndex(owner);
+      if(!valid())return;
+      status.textContent=entries.length?'':'目前沒有工作。你可以從對話提出需求。';
+      for(const work of entries){
+        const item=text('li',''),button=text('button','');
+        button.type='button';
+        const state=window.NexusConversation?.workPhase(work)||names[work.state]||'狀態未確認';
+        button.append(text('span',state),text('strong',work.title),text('small',work.label+' ↗'));
+        button.onclick=()=>{if(valid())openIndexedWork(work);};
+        item.append(button);
+        list.append(item);
+      }
+    }catch(error){
+      if(valid())status.textContent=error.message;
+    }
+  }
+  function openIndexedWork(work){
+    go('chat');
+    window.openCompanionChat(work.chat,work.id);
+  }
+  el('desktop-index-refresh').onclick=loadDesktopIndex;
   async function openWork(id) {
+    if(desktop){
+      const owner=desktopIndexOwner(),epoch=indexEpoch,sourceRoute=navigation;
+      if(!owner)return;
+      const valid=()=>epoch===indexEpoch&&sourceRoute===navigation&&sameIndexOwner(owner,desktopIndexOwner());
+      try{
+        const rows=await desktopIndex(owner);
+        if(!valid())return;
+        const work=rows.find(row=>row.task===id);
+        if(work){openIndexedWork(work);return;}
+      }catch(error){
+        if(valid())el('desktop-index-status').textContent=error.message;
+        return;
+      }
+    }
     go('work',false,false,id);scrollTo(0,0);try{await window.openCompanionWork(id);}catch{el('nexus-execution-notice').textContent='工作目前無法讀取；狀態未確認。';}
   }
   window.nexusOpenWork=openWork;
@@ -185,6 +263,7 @@
   }
   window.addEventListener('companion-continuity',updateChatEntry);
   window.addEventListener('companion-project',()=>{
+    updateDesktopIndexOwner();
     updateChatEntry();
     projectContextStatus();
     if(route==='project'){
@@ -225,6 +304,7 @@
   }
   window.addEventListener('companion-state',e=>{
     current=e.detail;
+    updateDesktopIndexOwner();
     if(route==='project'&&projectStamp!==projectSignature())void loadProject();
     renderPeek();
     const selected=current.tasks.find(t=>t.task_id===current.selected);
@@ -303,7 +383,7 @@
     documentSelected=null;el('document-title').textContent='選取一份文件';el('document-relative').textContent='';el('document-type').textContent='—';
     el('document-project').textContent=resourceContext?.name||'尚未確認';el('document-source').textContent='尚未選取';
     el('document-content').textContent='';el('document-content').hidden=true;el('document-preview').disabled=true;
-    el('document-notice').textContent='從索引選取文件，再開啟唯讀預覽。';
+    el('document-notice').textContent=desktop?'選取文件即可閱讀原文。':'從索引選取文件，再開啟唯讀預覽。';
   }
   function resourceNavigation(next){
     clearTimeout(documentSearchTimer);
@@ -341,10 +421,7 @@
           if(current){
             documentFilter='all';el('documents-search').value='';
             document.querySelectorAll('[data-document-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.documentFilter==='all')));renderDocuments();
-            el('documents-list').querySelector(`[data-document="${current.id}"]`)?.click();
-            documentReturn=wanted;
-            el('document-notice').textContent=current.version===wanted.version?'已找到相同文件版本；歷史實際使用範圍保存在原回答。':'目前文件與歷史版本不同或已不可讀；請重新預覽。原回答仍保留當時的實際來源。';
-            if(current.available)el('document-preview').click();
+            selectDocument(current,wanted);
           }else el('document-notice').textContent='目前索引找不到原文件；歷史來源快照仍保存在原回答。';
         }
       }else{
@@ -362,12 +439,31 @@
     }}
     finally{if(mine===resourceEpoch)resourceLoading=false;}
   }
+  function selectDocument(item, returning=null){
+    if(route!=='documents'||!documents.includes(item)||!resourceContext||!resourceOwner(resourceContext))return;
+    window.companionClearSourceConsent?.();
+    clearDocument();
+    documentSelected=item;
+    documentReturn=returning;
+    el('document-title').textContent=item.name;
+    el('document-relative').textContent=item.relative;
+    el('document-type').textContent=item.type;
+    el('document-source').textContent=item.available?'尚未預覽 · 未提供給模型':'無法安全預覽';
+    el('document-notice').textContent=returning
+      ? (item.version===returning.version?'已找到相同文件版本。':'目前版本與歷史來源不同。')
+      : item.status;
+    el('document-preview').disabled=!item.available;
+    for(const row of el('documents-list').querySelectorAll('[data-document]'))
+      row.setAttribute('aria-pressed',String(row.dataset.document===item.id));
+    resourceDetailFocus('document');
+    if(item.available&&(desktop||returning))void previewDocument();
+  }
   function renderDocuments(){
     const list=el('documents-list');list.replaceChildren();
     for(const item of documents.filter(d=>documentFilter==='all'||d.category===documentFilter)){
       const b=text('button',''),info=text('span','');b.className='resource-row';b.dataset.document=item.id;b.setAttribute('aria-pressed',String(documentSelected?.id===item.id));
-      info.append(text('strong',item.name),text('small',item.relative),text('small',item.available?'可唯讀預覽':'預覽受限'));b.append(text('span','▤'),info);
-      b.onclick=()=>{window.companionClearSourceConsent?.();clearDocument();documentSelected=item;el('document-title').textContent=item.name;el('document-relative').textContent=item.relative;el('document-type').textContent=item.type;el('document-source').textContent=item.available?'尚未預覽 · 未提供給模型':'無法安全預覽';el('document-notice').textContent=item.status;el('document-preview').disabled=!item.available;renderDocuments();resourceDetailFocus('document');};list.append(b);
+      info.append(text('strong',item.name),text('small',item.relative),text('small',item.available?(desktop?'開啟原文':'可唯讀預覽'):'預覽受限'));b.append(text('span','▤'),info);
+      b.onclick=()=>selectDocument(item);list.append(b);
     }
     if(!list.children.length)list.append(text('p',documents.length||el('documents-search').value.trim()?'沒有符合條件的文件。':'此工作區目前沒有可列出的文件。'));
   }
@@ -378,14 +474,15 @@
     documentSearchTimer=setTimeout(()=>{if(route==='documents')resourceNavigation('documents');},150);
   };
   document.querySelectorAll('[data-document-filter]').forEach(b=>b.onclick=()=>{documentFilter=b.dataset.documentFilter;document.querySelectorAll('[data-document-filter]').forEach(e=>e.setAttribute('aria-pressed',String(e===b)));renderDocuments();});
-  el('document-preview').onclick=async()=>{
+  async function previewDocument(){
     if(!documentSelected||!resourceContext)return;
     el('document-return-location').hidden=true;
     const item=documentSelected,mine=resourceEpoch;documentPreview=null;el('document-discuss').disabled=true;el('document-preview').disabled=true;el('document-content').textContent='';el('document-content').hidden=true;
     try{const data=await resourceAPI('preview',{workspace:resourceContext.workspace,id:item.id,version:item.version});if(mine!==resourceEpoch||documentSelected!==item)return;if(!resourceOwner(data))throw Error('文件身分不一致。');documentPreview=data;el('document-discuss').disabled=false;el('document-content').textContent=data.text;el('document-content').hidden=false;el('document-source').textContent=data.status;el('document-notice').textContent='原始文字 · 僅於本頁閱讀';locateReturnedExcerpt(data);}
     catch(e){if(mine===resourceEpoch&&documentSelected===item){el('document-source').textContent='預覽未確認';el('document-notice').textContent=e.message;}}
     finally{if(mine===resourceEpoch&&documentSelected===item)el('document-preview').disabled=!item.available;}
-  };
+  }
+  el('document-preview').onclick=previewDocument;
   const documentLines=value=>{
     if(!value)return [];
     const lines=value.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/);
@@ -541,7 +638,7 @@
   for(const id of ['documents-list','links-list'])el(id).addEventListener('keydown',e=>{
     if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;const buttons=[...el(id).querySelectorAll('button')],i=buttons.indexOf(document.activeElement);if(i<0)return;e.preventDefault();buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.focus();
   });
-  const initial=location.hash.slice(1).split('?')[0]||'overview';
+  const initial=location.hash.slice(1).split('?')[0]||(prism?.entry()||'overview');
   if(initial==='work'&&location.hash.includes('?'))restoreRoute();
   else {restoring=true;go(initial,false,true);restoring=false;}
   updateChatEntry();

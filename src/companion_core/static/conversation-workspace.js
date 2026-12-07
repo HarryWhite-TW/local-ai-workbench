@@ -4,6 +4,295 @@
   const el=id=>document.getElementById(id),body=document.body;
   const node=(tag,value='',className='')=>{const n=document.createElement(tag);n.textContent=value;if(className)n.className=className;return n;};
   const button=(label,run,className='secondary-button')=>{const b=node('button',label,className);b.type='button';b.onclick=run;return b;};
+  if(body.dataset.naturalWork==='true'){
+    body.dataset.desktopExperience='true';
+    el('work-proposal').querySelector('.desktop-work-body').tabIndex=0;
+    const nav=el('nexus-navigation');
+    const destinations=new Set(['chat','work','project','documents']);
+    for(const item of nav.querySelectorAll('button')){
+      if(!destinations.has(item.dataset.route))item.hidden=true;
+    }
+    const header=el('chat-space').querySelector('.chat-heading');
+    const history=el('chat-history');
+    const historyBar=history.closest('.chat-history-bar');
+    const projectStrip=el('project-chat-strip');
+    function topTray(label,contents){
+      const tray=node('details','','desktop-top-tray');
+      const summary=node('summary',label);
+      const panel=node('div','','desktop-top-tray-body');
+      panel.append(...contents);
+      tray.append(summary,panel);
+      return tray;
+    }
+    const historyTray=topTray('對話紀錄',[history]);
+    const projectTray=topTray('專案關聯',[projectStrip]);
+    historyBar.prepend(historyTray,projectTray);
+    const form=el('chat-form');
+    const picker=form.querySelector('.desktop-model-picker');
+    const tools=form.querySelector('.chat-compose-tools');
+    const trays=[historyTray,projectTray,picker,tools];
+    function foldTray(tray,restoreFocus=false){
+      tray.open=false;
+      tray.lastElementChild.inert=true;
+      if(restoreFocus)tray.querySelector('summary').focus({preventScroll:true});
+    }
+    for(const tray of trays){
+      foldTray(tray);
+      tray.addEventListener('toggle',()=>{
+        tray.lastElementChild.inert=!tray.open;
+        if(tray.open)for(const other of trays)if(other!==tray)foldTray(other);
+      });
+      tray.addEventListener('keydown',event=>{
+        if(event.key!=='Escape'||!tray.open)return;
+        event.stopPropagation();
+        foldTray(tray,true);
+      });
+    }
+    history.addEventListener('change',()=>foldTray(historyTray,true));
+    document.addEventListener('pointerdown',event=>{
+      if(document.querySelector('dialog:modal'))return;
+      for(const tray of trays){
+        if(tray.open&&!tray.contains(event.target))foldTray(tray);
+      }
+    });
+    window.addEventListener('companion-space',()=>trays.forEach(tray=>foldTray(tray)));
+    const actions=form.querySelector('.chat-compose-actions');
+    actions.prepend(picker);
+    actions.prepend(el('chat-image-controls'));
+    el('chat-compose-tools').append(el('web-open'));
+    const knowledgeButton=el('desktop-project-knowledge');
+    knowledgeButton.hidden=false;
+    knowledgeButton.onclick=()=>el('project-knowledge-open').click();
+    const chatKnowledge=el('desktop-chat-knowledge');
+    chatKnowledge.hidden=false;
+    chatKnowledge.onclick=()=>el('project-knowledge-open').click();
+    el('project-knowledge-panel').addEventListener('close',()=>{
+      if(body.dataset.route==='chat' && tools.open && document.activeElement===document.body)
+        chatKnowledge.focus({preventScroll:true});
+    });
+    const activity=el('desktop-work-anchor');
+    let activeWork=null, observedCard=null;
+    const transcript=el('chat-messages');
+    const locationObserver=new IntersectionObserver(entries=>{
+      const current=entries.find(entry=>entry.target===observedCard);
+      if(!current||!activeWork||observedCard.dataset.work!==activeWork)return;
+      activity.hidden=current.intersectionRatio>=.55 && document.activeElement!==activity;
+    },{root:transcript,threshold:[0,.55,1]});
+    function observeWorkLocation(){
+      const card=activeWork && [...transcript.querySelectorAll('[data-work]')].find(item=>item.dataset.work===activeWork);
+      if(card===observedCard)return;
+      locationObserver.disconnect();observedCard=card||null;
+      if(observedCard)locationObserver.observe(observedCard);
+      activity.hidden=!observedCard;
+    }
+    new MutationObserver(observeWorkLocation).observe(transcript,{childList:true});
+    activity.onclick=()=>{
+      const card=[...el('chat-messages').querySelectorAll('[data-work]')].find(item=>item.dataset.work===activeWork);
+      card?.scrollIntoView({block:'nearest',behavior:'instant'});
+      card?.focus({preventScroll:true});
+    };
+    function clearActivity(){
+      activeWork=null;
+      locationObserver.disconnect();observedCard=null;
+      activity.hidden=true;
+      activity.textContent='';
+    }
+    const preferences=el('desktop-settings');
+    const settings=preferences.querySelector('.desktop-settings-body');
+    const displayRows=[
+      ['motion-setting','動態','減少頁面轉場與展開動畫。'],
+      ['quality-setting','光學材質','簡化模式降低即時折射與反射。']
+    ];
+    for(const [id,title,help] of displayRows){
+      const row=el(id).closest('label');
+      row.querySelector('strong').textContent=title;
+      row.querySelector('small').textContent=help;
+      settings.insertBefore(row,el('desktop-appearance'));
+    }
+    el('desktop-appearance').firstChild.textContent='外觀色調 ';
+    el('desktop-settings-open').onclick=()=>preferences.showModal();
+    const fromSettings=id=>{
+      preferences.close();
+      el(id).click();
+    };
+    el('desktop-account').onclick=()=>fromSettings('chat-settings-open');
+    el('desktop-appearance').onclick=()=>fromSettings('preferences');
+    el('desktop-settings-close').onclick=()=>preferences.close();
+    const reading=el('desktop-reading-size');
+    try{reading.value=localStorage.getItem('nexus.desktop.reading')||'18';}catch{}
+    function selectReading(){
+      if(!['16','18','20','22'].includes(reading.value))reading.value='18';
+      body.style.setProperty('--desktop-reading',reading.value+'px');
+      try{localStorage.setItem('nexus.desktop.reading',reading.value);}catch{}
+    }
+    reading.onchange=selectReading;
+    selectReading();
+    const themeLabels={
+      obsidian:['銀弧','銀藍曲面與自然光'],
+      umber:['暖弧','柔和暖光與銀藍曲面'],
+      porcelain:['霜藍','霜白曲面與冷色高光']
+    };
+    for(const item of el('settings-dialog').querySelectorAll('[data-theme]')){
+      const [name,description]=themeLabels[item.dataset.theme];
+      item.querySelector('strong').textContent=name;
+      item.querySelector('small').textContent=description;
+    }
+    // Move the same live editor from the invitation into the conversation.
+    // No snapshot of the previous account, draft or response is retained.
+    const messages=el('chat-messages');
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    let invitationBounds=null, editorMotion=null;
+    function endMotion(){editorMotion?.cancel();editorMotion=null;}
+    function rememberInvitation(){
+      if(body.dataset.route==='chat' && messages.querySelector('.trace-presence')){
+        invitationBounds=form.getBoundingClientRect();
+      }
+    }
+    new ResizeObserver(rememberInvitation).observe(form);
+    new MutationObserver(()=>{
+      if(messages.querySelector('.trace-presence')){rememberInvitation();return;}
+      const from=invitationBounds;
+      invitationBounds=null;
+      if(!from || !from.width || innerWidth<1000 || document.hidden || body.dataset.route!=='chat'
+        || body.dataset.motion==='reduced' || reduced.matches)return;
+      const to=form.getBoundingClientRect();
+      if(!to.width || Math.abs(from.y-to.y)<12)return;
+      endMotion();
+      editorMotion=form.animate([
+        {transform:'translate('+ (from.x-to.x) +'px,'+ (from.y-to.y) +'px)'},
+        {transform:'translate(0,0)'}
+      ],{duration:300,easing:'cubic-bezier(.2,.76,.22,1)'});
+    }).observe(messages,{childList:true});
+    reduced.addEventListener('change',endMotion);
+    new MutationObserver(()=>{endMotion();invitationBounds=null;rememberInvitation();})
+      .observe(body,{attributes:true,attributeFilter:['data-motion','data-route']});
+    // The live output dialog grows from the visible portion of its originating answer.
+    const outputDialog=el('outputs-panel');
+    let outputAnimation=null;
+    function cancelOutputAnimation(){
+      outputAnimation?.cancel();
+      outputAnimation=null;
+    }
+    function answerBounds(answer){
+      if(!answer?.isConnected||!answer.getClientRects().length)return null;
+      const rect=answer.getBoundingClientRect(),frame=messages.getBoundingClientRect();
+      const left=Math.max(rect.left,frame.left,0),top=Math.max(rect.top,frame.top,0);
+      const width=Math.min(rect.right,frame.right,innerWidth)-left;
+      const height=Math.min(rect.bottom,frame.bottom,innerHeight)-top;
+      return width>=48&&height>=28?{left,top,width,height}:null;
+    }
+    function outputFrame(rect,end,radius){
+      return {transform:`translate(${rect.left-end.left}px,${rect.top-end.top}px) scale(${rect.width/end.width},${rect.height/end.height})`,borderRadius:radius};
+    }
+    function animateOutput(from,to,duration,done){
+      if(document.hidden||body.dataset.motion==='reduced'||reduced.matches||!outputDialog.animate){done();return;}
+      const animation=outputDialog.animate([from,to],{
+        duration,easing:'cubic-bezier(.22,.82,.23,1)',fill:'both'
+      });
+      outputAnimation=animation;
+      animation.finished.then(()=>{
+        if(outputAnimation!==animation)return;
+        cancelOutputAnimation();
+        done();
+      },()=>{});
+    }
+    const outputReader={
+      open(answer){
+        const from=answerBounds(answer);
+        outputDialog.toggleAttribute('data-fluid-reader',Boolean(from));
+        outputDialog.showModal();
+        if(!from)return;
+        const end=outputDialog.getBoundingClientRect();
+        animateOutput(outputFrame(from,end,'18px'),{transform:'none',borderRadius:'26px'},570,()=>{});
+      },
+      close(answer,done){
+        const from=outputDialog.getBoundingClientRect(),to=answerBounds(answer);
+        cancelOutputAnimation();
+        if(!to||!outputDialog.hasAttribute('data-fluid-reader')){this.discard();done();return;}
+        const end=outputDialog.getBoundingClientRect();
+        outputDialog.inert=true;
+        // A second Escape must not let the browser close the dialog ahead of the reverse motion.
+        outputDialog.setAttribute('closedby','none');
+        outputDialog.setAttribute('data-fluid-closing','');
+        animateOutput(outputFrame(from,end,'26px'),outputFrame(to,end,'18px'),430,()=>{
+          this.discard();
+          done();
+        });
+      },
+      discard(){
+        cancelOutputAnimation();
+        if(outputDialog.open)outputDialog.close();
+        outputDialog.inert=false;
+        outputDialog.removeAttribute('closedby');
+        outputDialog.removeAttribute('data-fluid-reader');
+        outputDialog.removeAttribute('data-fluid-closing');
+      }
+    };
+    const finishOutput=()=>outputAnimation?.finish();
+    outputDialog.addEventListener('close',()=>{
+      if(!outputDialog.open&&outputDialog.hasAttribute('data-fluid-closing'))finishOutput();
+    });
+    window.addEventListener('resize',finishOutput);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)finishOutput();});
+    reduced.addEventListener('change',finishOutput);
+    new MutationObserver(()=>{if(body.dataset.motion==='reduced')finishOutput();})
+      .observe(body,{attributes:true,attributeFilter:['data-motion']});
+    const composer=el('chat-question');
+    const phases={
+      AWAITING_AUTHORIZATION:'等待你的批准', CREATED:'準備中', STARTING:'連接原生 Codex',
+      RUNNING:'唯讀診斷執行中', RECEIVING:'正在接收模型內容', SAVING:'主機正在保存成果',
+      CANCEL_REQUESTED:'已請求停止，等待終態', CANCELLED:'已確認停止', FAILED:'執行失敗',
+      UNKNOWN:'終態未確認', RESULT_PENDING_REVIEW:'成果已保存 · 待獨立審查',
+      DECLINED:'已拒絕 · 未執行', SUPERSEDED:'提案已失效'
+    };
+    const workPhase=p=>phases[p.phase||p.state]||window.CompanionReading.states[p.state]||'狀態未確認';
+    window.NexusConversation={
+      integrated:true,
+      workPhase,
+      resetContext:clearActivity,
+      outputReader,
+      fitInput(){
+        composer.style.height='0px';
+        composer.style.height=Math.min(Math.max(47,composer.scrollHeight),Math.max(72,innerHeight*.18))+'px';
+        return true;
+      },
+      workMonitor(items,id){
+        const work=items.filter(p=>p.chat===id&&p.natural_offer).at(-1);
+        if(!work){clearActivity();return;}
+        activeWork=work.id;
+        activity.textContent=workPhase(work)+' ↘';
+        activity.dataset.phase=work.phase||work.state;
+        observeWorkLocation();
+      }
+    };
+    window.addEventListener('resize',window.NexusConversation.fitInput);
+    window.addEventListener('companion-chat-selected',event=>{
+      header.dataset.hasConversation=String(Boolean(event.detail.id));
+      el('chat-title').textContent=event.detail.id?'對話':'Companion';
+    });
+    const knowledgeForm=el('project-knowledge-form');
+    const knowledgeReader=el('desktop-knowledge-reader');
+    const knowledgeManage=el('desktop-knowledge-manage');
+    let managingKnowledge=false;
+    const syncKnowledge=()=>{
+      const list=el('project-knowledge-list');
+      knowledgeReader.textContent=el('project-knowledge-summary').value;
+      knowledgeReader.hidden=managingKnowledge||!list.value;
+      knowledgeManage.hidden=!list.value;
+      knowledgeManage.setAttribute('aria-expanded',String(managingKnowledge));
+      knowledgeManage.textContent=managingKnowledge?'返回閱讀':'管理這份摘要';
+      knowledgeForm.classList.toggle('desktop-knowledge-browse',Boolean(list.value)&&!managingKnowledge);
+    };
+    el('project-knowledge-open').addEventListener('click',()=>{
+      managingKnowledge=false;
+      syncKnowledge();
+    });
+    new MutationObserver(syncKnowledge).observe(el('project-knowledge-list'),{childList:true});
+    el('project-knowledge-list').addEventListener('change',()=>{managingKnowledge=false;syncKnowledge();});
+    knowledgeManage.onclick=()=>{managingKnowledge=!managingKnowledge;syncKnowledge();};
+    if(!location.hash&&!window.PrismWorlds)el('open-chat').click();
+    return;
+  }
   if(window.nexusComparisonLayout){
     const mark=()=>{if(!location.hash.startsWith('#chat'))return;const [route,query]=location.hash.split('?'),p=new URLSearchParams(query);p.set('layout','ux02');history.replaceState(history.state,'',route+'?'+p);};
     window.addEventListener('companion-chat-selected',()=>queueMicrotask(mark));mark();return;
@@ -146,14 +435,6 @@
     },
     organizeOpened(){openReader('整理選定文件',[{label:'選檔與分享確認',mount:[...(innerWidth<1100?[el('chat-question')]:[]),el('organize-panel')],footer:[el('organize-start')]}],'organize');},
     organizeClosed(){if(current?.mode==='organize')closeReader(false);},
-    previewSources(p){
-      const manifest=el('work-manifest'),select=node('select'),code=node('pre','','chat-source-text');select.setAttribute('aria-label','選擇要核對的程式快照');
-      manifest.replaceChildren(node('p','本次只分享以下 '+p.manifest.length+' 份來源。確認前可逐份閱讀：'));
-      for(const r of p.manifest){const option=node('option',r.name);option.value=r.key;select.append(option);}
-      const identity=node('small');
-      const update=()=>{const s=p.source_snapshots?.find(r=>r.key===select.value);code.textContent=s?s.text.split('\n').map((line,i)=>'L'+(i+1)+': '+line).join('\n'):'沒有可核對的來源文字。';identity.textContent=s?'SHA-256 '+s.sha256:'';};
-      select.onchange=update;update();manifest.append(select,identity,code);
-    },
     diagnosis(card,result){
       const summary=node('div','','native-result-summary conversation-diagnosis');
       for(const [key,label]of [['overview','診斷結論'],['next_steps','接下來可以做什麼']]){
@@ -180,5 +461,5 @@
       card.append(button('閱讀分類依據',()=>openReader('文件分類與原文',sections),'text-button'));
     }
   };
-  fitInput();if(!location.hash)el('open-chat').click();
+  fitInput();if(!location.hash&&!window.PrismWorlds)el('open-chat').click();
 })();
