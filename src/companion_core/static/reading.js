@@ -99,7 +99,7 @@ window.CompanionDaily = {
       CANCELLED:'已取消', INTERRUPTED:'工作已中斷', AWAITING_ANSWER:'等待完整回答',
       RUNNING:'處理中', SAVING:'確認寫入結果中',
     };
-    function dailyCard(chat, turn) {
+    function dailyCard(chat, turn, guided=false) {
       const job=turn.daily_work, {account,origin}=context();
       const card=text('section','');
       card.dataset.dailyWork=turn.id;
@@ -118,7 +118,7 @@ window.CompanionDaily = {
             await api('daily-action',{chat,turn:turn.id,action,...fields});
             if(current()){
               invalidate();await refresh();
-              if(current())el('chat-messages').querySelector('[data-daily-work="'+turn.id+'"]')?.scrollIntoView?.({block:'nearest'});
+              if(current()&&!guided)el('chat-messages').querySelector('[data-daily-work="'+turn.id+'"]')?.scrollIntoView?.({block:'nearest'});
             }
           }catch(e){
             if(current()){
@@ -129,6 +129,8 @@ window.CompanionDaily = {
         };
         parent.append(button);
       }
+      const outcome=guided==='outcome';
+      const markPrimary=()=>{if(outcome&&controls.lastElementChild)controls.lastElementChild.className='primary-button outcome-primary';};
       const inspect=(parent,name,label)=>addButton(parent,label,'inspect',{name});
       function showFile(result) {
         card.append(text('p',result.path),text('p','SHA-256 '+result.sha256),previewOutput(result.text));
@@ -153,6 +155,9 @@ window.CompanionDaily = {
       if(job.kind==='inspect'&&job.result)showFile(job.result);
       if(job.kind==='preview'){
         if(job.generated)card.prepend(text('h3','Markdown 文件'));
+        if(guided&&job.step==='AWAITING_SAVE')card.append(text('p','已準備預覽。核對下方內容後，再選擇確認寫入或取消。'));
+        if(guided&&['READY','EXPIRED','PREVIEW_FAILED'].includes(job.step))
+          card.append(text('p','先準備新的預覽，再核對內容並確認寫入；重新預覽不會保存文件。'));
         if(job.answer!==turn.id){
           const link=text('button','查看來源回答');link.type='button';link.className='text-button';
           link.onclick=()=>el('chat-messages').querySelector('[data-turn="'+job.answer+'"]')?.scrollIntoView?.({block:'nearest'});
@@ -160,12 +165,16 @@ window.CompanionDaily = {
         }
         if(job.step==='FAILED'&&turn.error)card.append(text('p',turn.error));
         if(job.preview){
-          if(job.step==='AWAITING_SAVE'||job.step==='EXPIRED'){
-            card.append(text('p','檔名 '+job.preview.name),text('p',job.preview.path),
-              text('p','SHA-256 '+job.preview.sha256),previewOutput(job.preview.text));
+          if(job.step==='AWAITING_SAVE'||(job.step==='EXPIRED'&&!outcome)){
+            const proof=[text('p','檔名 '+job.preview.name),text('p',job.preview.path),text('p','SHA-256 '+job.preview.sha256)];
+            if(outcome){
+              const exact=text('details','');exact.className='outcome-proof';
+              exact.append(text('summary','核對檔名、路徑與 SHA-256'),...proof);card.append(exact);
+            }else card.append(...proof);
+            card.append(previewOutput(job.preview.text));
           }
           if(job.step==='AWAITING_SAVE'&&job.grant){
-            addButton(controls,'確認寫入 Markdown','save',{token:job.grant});
+            addButton(controls,'確認寫入 Markdown','save',{token:job.grant});markPrimary();
             addButton(controls,'取消寫入','cancel',{token:job.grant});
           }
           if(job.step==='SAVED'){
@@ -179,7 +188,7 @@ window.CompanionDaily = {
           }
         }
         if(['READY','EXPIRED','PREVIEW_FAILED'].includes(job.step)){
-          addButton(controls,'準備 Markdown 預覽','prepare');
+          addButton(controls,outcome?'準備核對 Markdown':'準備 Markdown 預覽','prepare');markPrimary();
         }
       }
       if(job.checked){

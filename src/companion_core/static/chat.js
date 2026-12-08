@@ -610,7 +610,7 @@
     if(sending)return;
     discardOutputs();
     presence?.reset();
-    ++contextEpoch;
+    ++contextEpoch;guided.clear();
     if(!visibleChat(next)){next='';notice('此對話不在目前帳戶可選取的紀錄中。');}
     saveDraft();if(inChat()&&renderedChat===selected)positions.set(selected,el('chat-messages').scrollTop);
     selected=next;indexedWork=next&&workId?{chat:next,id:workId}:null;
@@ -659,10 +659,13 @@
     card.append(approve,reject,feedback);
     return card;
   }
+  const guided=window.NexusGuidedWork.create({text,el,rerender:()=>{rendered='';void read();}});
+  const declinedMemory=new Set();
   let memoryCards;
   function getMemoryCards(){
-    return memoryCards??=window.NexusMemoryCards.create({text,api,onDecision:async(chat,message)=>{
+    return memoryCards??=window.NexusMemoryCards.create({text,api,onDecision:async(chat,message,event)=>{
       if(selected!==chat)return;
+      if(event?.cancelled)declinedMemory.add(chat+':'+event.turn);
       rendered='';await read();
       if(message&&selected===chat)notice(message);
     }});
@@ -715,7 +718,7 @@
     const mine=++epoch,id=selected,account=state?.auth.active,scroller=el('chat-messages');
     const scope=presenceScope(id);
     if(!id) {
-      presence?.reset();
+      presence?.reset();guided.clear();
       window.NexusConversation?.workMonitor?.([],id);
       if(renderedChat!==''||rendered!=='empty'){
         const empty=text('div','');empty.className='chat-empty';
@@ -761,6 +764,10 @@
     const previousTurns=window.NexusConversation?.integrated&&same
       ?new Map([...scroller.querySelectorAll('.chat-message[data-turn]')].map(node=>[node.dataset.turn,node]))
       :null;
+    const guidedView=window.NexusGuidedWork.collect(conversation,{
+      text, memory:getMemoryCards, receipt:receiptApproval, document:dailyCard,
+      choice:turn=>declinedMemory.has(id+':'+turn)
+    });
     const nodes=[];
     for(const turn of conversation.turns) {
       const box=document.createElement('article');box.className='chat-message';box.dataset.turn=turn.id;
@@ -796,18 +803,15 @@
           answer.dataset.arrival='';
       }
       window.CompanionReading.markdown(body,pilots.some(p=>p.turn===turn.id)?'這次工程試點的狀態與結果如下。':turn.answer||turn.error||'等待回答…');
-      const labels={pending:'正在回答',complete:'已完成',interrupted:'已中斷',failed:'未完成回答 · 失敗',cancelled:'已取消',awaiting_work_share:'等待分享決定'};
+      const labels={pending:'正在回答',complete:window.NexusGuidedWork.legacyView()?'已完成':'回答已產生',interrupted:'已中斷',failed:'未完成回答 · 失敗',cancelled:'已取消',awaiting_work_share:'等待分享決定'};
       answer.append(text('strong','Companion · '+(labels[delivery]||delivery)),stamp,body);
       stamp.textContent+=' · 思考：'+(turn.requested_effort||'由服務決定');
-      if(conversation.memory_preview?.turn===turn.id)answer.append(getMemoryCards().approval(id,conversation.memory_preview));
-      else if(conversation.memory_refresh_turn===turn.id)answer.append(getMemoryCards().expired(id,turn.id));
-      if(turn.work_share){
-        answer.append(receiptApproval(id,turn));
-      }else if(delivery==='work_share_expired'){
+      const guidedDocument=guidedView.turn(answer,turn);
+      if(delivery==='work_share_expired'){
         answer.append(text('p','這次分享已失效。你可以留在原對話追問並重新預覽。'));
       }else if(delivery==='work_share_declined'){
         answer.append(text('p','這份收據未送到模型。你仍可以在原對話繼續詢問。'));
-      }else if(delivery!=='complete'){
+      }else if(delivery!=='complete'&&!turn.work_share){
         answer.append(text('p',turn.error||'文字會逐步保存；尚未完成。'));
       }
       if(['interrupted','failed','cancelled'].includes(delivery))answer.append(text('p','已保存部分可繼續閱讀。再次提問會發出新請求並使用模型額度。'));
@@ -837,13 +841,13 @@
         for(const source of turn.sources.filter(r=>r.scope)){
           const locate=text('button','定位原文 · '+source.name+(source.scope==='excerpt'?' · 第 '+source.start_line+'–'+source.end_line+' 行':''));
           locate.type='button';locate.className='secondary-button chat-locate-source';
-          locate.onclick=()=>window.nexusReturnDocument?.(source);answer.append(locate);
+          locate.onclick=()=>window.nexusReturnDocument?.(source);optionalAction(locate);
         }
         const refs=text('button','核對這一輪的來源快照');refs.type='button';refs.className='text-button chat-source-link';
         refs.onclick=()=>{sourceView(turn.sources,el('chat-source-records'));openAux('chat-source-dialog');};
-        answer.append(refs);
+        optionalAction(refs);
       }
-      if(turn.daily_work)answer.append(dailyCard(id,turn));
+      if(turn.daily_work&&!guidedDocument)answer.append(dailyCard(id,turn));
       if(workEnabled&&!naturalWork&&turn.status==='complete'&&!organizations.some(o=>o.turn===turn.id)) {
         const linked=proposals.find(p=>p.turn===turn.id&&p.kind==='native_codex'&&!p.parent&&p.task_id)
           ||proposals.find(p=>p.turn===turn.id&&p.kind==='native_codex'&&!p.parent);
@@ -884,7 +888,7 @@
           const prior=previousTurns?.get(turn.id)?.querySelector('.chat-work-card[data-work="'+CSS.escape(p.id)+'"]');
           if(prior&&!prior.querySelector('[data-native-result]')&&card.querySelector('[data-native-result]'))
             card.dataset.arrival='';
-          workSurfaces.push(card);
+          workSurfaces.push(guidedView.work(p,turn,card));
         }else answer.append(card);
       }
       for(const o of organizations.filter(o=>o.turn===turn.id))answer.append(window.NexusOrganize.card(o,()=>{rendered='';void refresh();},()=>selected===id&&state?.auth.active===account&&!state?.auth.pending&&!authChanging));
@@ -896,6 +900,7 @@
     }
     scroller.replaceChildren(...nodes);
     const last=conversation.turns.at(-1);
+    guided.display(scope,guidedView.entries,conversation.guidance,last?.delivery_state||last?.status,last?.id);
     if(!same)scroller.scrollTop=positions.get(id)??(nodes.at(-1)?.offsetTop||0);
     else if(nearEnd&&(last?.status==='pending'||hadOverflow))scroller.scrollTop=scroller.scrollHeight;
     else {
@@ -940,7 +945,7 @@
     window.NexusConversation?.resetContext?.();
     dismissProposal();nativeResults.clear();nativeLoading.clear();
     window.NexusOrganize?.reset();
-    ++authEpoch;
+    ++authEpoch;guided.clear();declinedMemory.clear();
     ++continuityGeneration;clearTimeout(continuityTimer);continuityReady=false;continuityLoading=false;
     continuitySaving=null;continuityPending=false;continuityRevision=0;continuitySerial='';continuityError='';
     continuityRestored=null;continuityReview=null;continuityPreferences=null;

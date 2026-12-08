@@ -384,6 +384,36 @@ class ProjectKnowledge:
             return None
         return pending
 
+    def work_guidance(self, db, chat_id, turns):
+        """Explain current review relationships without changing any grant."""
+        owner, workspace = self.scope(db, chat_id)
+        pending = self.eligible_memory_draft(db, chat_id)
+        document_steps = {"READY", "AWAITING_SAVE", "EXPIRED", "PREVIEW_FAILED"}
+        docs = [turn["id"] for turn in turns if
+                (job := turn.get("daily_work")) and job.get("generated") and job["step"] in document_steps]
+        confirmed = {row["provenance"].split(":", 1)[1] for row in db.execute(
+            """SELECT provenance FROM project_knowledge WHERE owner=? AND workspace=?
+               AND provenance LIKE 'conversation_confirmed:%'""", (owner, workspace))}
+        metadata = {"memory_confirmed": [t["id"] for t in turns if t["id"] in confirmed],
+                    "markdown_invalid": []}
+        if not docs:
+            return metadata
+        available = self.eligible(db, self.rows(db))
+        if pending and pending["action"] in {"update", "withdraw"}:
+            prior = f"[K:{pending['record']['slug']}@{pending['version'] - 1}]"
+        else:
+            prior = None
+        for ident in docs:
+            refs = self.evidence(db, ident)
+            if not self.evidence_valid(db, refs, available):
+                metadata["markdown_invalid"].append(ident)
+            elif (prior and ident == pending["turn"] and prior in refs and (
+                    pending["action"] == "withdraw" or self.evidence_valid(db, pending["refs"], available))):
+                # Saving the document does not grant the memory change, and a user
+                # may change memory without saving. Only the old output becomes stale.
+                metadata["export_before_memory"] = ident
+        return metadata
+
     def memory_refresh_needed(self, db, chat_id):
         pending = self.eligible_memory_draft(db, chat_id)
         return pending["turn"] if pending and pending["until"] <= monotonic() else None

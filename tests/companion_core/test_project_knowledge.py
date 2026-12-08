@@ -329,3 +329,70 @@ def test_expired_memory_preview_is_renewable_but_never_approved(chat, monkeypatc
         confirm_memory(chat, origin, preview1)
     assert confirm_memory(chat, origin, preview2)["updated"] is True
     assert memory_results(chat)[0]
+
+
+
+
+def guided_document(host, chat_id, turn):
+    from src.companion_core.daily_delegation import DailyDelegation
+    from src.companion_core.local_outputs import LocalOutputs, OutputFolder
+    host.delegation = DailyDelegation(host)
+    host.resources.outputs = LocalOutputs(host, folder=OutputFolder(host.path.parent / "guided-output"))
+    with host.connect() as db:
+        host.delegation.offer_answer(db, turn)
+    host.delegation.finish_answer(turn)
+    data = host.get(chat_id)["turns"][-1]["daily_work"]
+    assert data["step"] == "AWAITING_SAVE" and data["grant"]
+    return data
+
+
+@pytest.mark.parametrize("choice", ["independent", "markdown-first", "memory-first", "refuse"])
+def test_guidance_preserves_real_output_and_memory_approval_contracts(chat, choice):
+    from hashlib import sha256
+    origin, turn = project_turn(chat)
+    confirm_memory(chat, origin, memory_proposal(chat, origin, turn))
+    remembered = memory_results(chat)[0][0]
+    target, turn = project_turn(chat)
+    if choice != "independent":
+        recalled = chat.knowledge.search(target, turn, "紙燕試讀", memory=True)
+        assert recalled[0]["reference"] == remembered["reference"]
+    pending = memory_proposal(chat, target, turn, "update", remembered["reference"])
+    output = guided_document(chat, target, turn)
+    state = chat.get(target)["guidance"]
+    assert state.get("export_before_memory") == (None if choice == "independent" else turn)
+    assert state["markdown_invalid"] == [] and not state["memory_confirmed"]
+    foreign, _ = project_turn(chat, owner="another-owner")
+    chat.busy = None
+    with pytest.raises(ChatError):
+        chat.get(foreign)
+    action = {"chat": target, "turn": turn, "action": "save", "token": output["grant"]}
+    with pytest.raises(ChatError):
+        chat.delegation.respond(action | {"token": "unconfirmed"})
+    path = chat.resources.outputs.folder.root / output["preview"]["name"]
+    assert not path.exists()
+    if choice == "markdown-first":
+        chat.delegation.respond(action)
+        saved = path.read_bytes()
+        assert chat.get(target)["turns"][-1]["daily_work"]["step"] == "SAVED"
+        assert not chat.get(target)["guidance"].get("export_before_memory")
+    decision = "cancel" if choice == "refuse" else "apply"
+    confirm_memory(chat, target, pending, action=decision)
+    state = chat.get(target)["guidance"]
+    assert state["memory_confirmed"] == ([] if choice == "refuse" else [turn])
+    assert not state.get("export_before_memory")
+    if choice == "memory-first":
+        assert state["markdown_invalid"] == [turn]
+        chat.delegation.respond(action)
+        assert chat.get(target)["turns"][-1]["daily_work"]["step"] == "FAILED"
+        assert not path.exists()
+    else:
+        assert state["markdown_invalid"] == []
+        if choice != "markdown-first":
+            chat.delegation.respond(action)
+            saved = path.read_bytes()
+        assert path.read_bytes() == saved
+        result = chat.get(target)["turns"][-1]["daily_work"]
+        assert result["receipt"]["sha256"] == sha256(saved).hexdigest()
+    with pytest.raises(ChatError):
+        chat.delegation.respond(action)
+

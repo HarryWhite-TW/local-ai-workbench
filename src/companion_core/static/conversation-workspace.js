@@ -417,6 +417,8 @@
         const item=node('li'),label=node('strong',p.contract?.title||'唯讀診斷');
         const view=button('查看工單',()=>{
           const card=[...el('chat-messages').querySelectorAll('[data-work]')].find(row=>row.dataset.work===p.id);
+          const folded=card?.closest('details.guided-turn-details');
+          if(folded)folded.open=true;
           card?.focus({preventScroll:true});card?.scrollIntoView({block:'nearest'});
         },'text-button');
         view.dataset.traceWork=p.id;

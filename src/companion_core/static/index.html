@@ -16,6 +16,8 @@
   <script src="/trace-workspace.js" defer></script>
   <script src="/chat-presence.js" defer></script>
   <script src="/chat-memory-cards.js" defer></script>
+  <script src="/guided-work.js" defer></script>
+  <link rel="stylesheet" href="/guided-work.css">
   <script src="/chat.js" defer></script>
   <link rel="stylesheet" href="/nexus.css">
   <script defer src="/workspace-glass.js"></script>
@@ -255,12 +257,24 @@
     </section>
   </template>
     <div id="chat-reading">
-      <div id="chat-messages" tabindex="0" role="region" aria-label="對話訊息，使用方向鍵或 Page Down 閱讀"></div>
+      <div class="guided-column">
+        <section id="guided-dock" aria-label="這段對話的待處理工作" hidden>
+          <header><span id="guided-orb" aria-hidden="true"></span><strong>工作引導</strong>
+            <span id="guided-summary" role="status" tabindex="-1"></span></header>
+          <div id="guided-actions"></div>
+          <details id="guided-history" hidden><summary>完成、取消與異常紀錄</summary><ul id="guided-records"></ul></details>
+        </section>
+        <div id="chat-messages" tabindex="0" role="region" aria-label="對話訊息，使用方向鍵或 Page Down 閱讀"></div>
+      </div>
       <aside id="chat-reading-controls" hidden>
         <nav id="chat-turn-nav" aria-label="依訊息順序定位"></nav>
         <button id="chat-jump-latest" type="button" title="返回最新訊息" aria-label="返回最新訊息" hidden>↓</button>
       </aside>
     </div>
+    <dialog id="guided-review" aria-labelledby="guided-title">
+      <header><h2 id="guided-title" tabindex="-1"></h2><button id="guided-close" type="button" class="secondary-button">返回對話</button></header>
+      <div id="guided-body" role="region" aria-label="目前操作的完整內容"></div>
+    </dialog>
     <section id="work-proposal" class="chat-work-proposal" aria-labelledby="work-proposal-title" hidden>
       <header><h2 id="work-proposal-title" tabindex="-1">核對診斷來源</h2><button id="work-close" type="button" class="text-button">稍後再說</button></header>
       <div class="desktop-work-body" role="region" aria-label="診斷目標與來源">

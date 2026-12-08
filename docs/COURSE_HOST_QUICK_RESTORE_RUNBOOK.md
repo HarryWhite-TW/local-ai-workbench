@@ -197,3 +197,9 @@ only the private A4 entry scene and tide texture, and has this updated runbook.
 Use a new isolated local state directory and an already approved Python environment.
 Do not restore credentials, databases or historic approval state. A basic recovery
 check does not repeat real-provider or human-approval acceptance.
+
+
+## Interaction Experience checkpoint (2026-12-09)
+
+This independent preservation checkpoint is LIMITED TECHNICAL ACCEPTANCE, not a production release.
+Clone the nexus-interaction-experience-checkpoint-20261209 branch. The authorized private preservation repository holds the matching exact candidate, visual assets, SHA-256 manifest, and INTERACTION-RECOVERY.md. Check those before recovery. Keep credentials and historical approval state off the restored workspace.

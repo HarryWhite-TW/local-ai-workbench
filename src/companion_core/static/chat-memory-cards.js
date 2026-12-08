@@ -52,7 +52,7 @@
             if(choice==='apply'&&!withdrawing)Object.assign(body,{title:title.value,summary:summary.value});
             const result=await api('memory-confirm',body);
             if(!result.updated&&!result.cancelled)throw Error('本機未確認記憶狀態。');
-            await onDecision(chat,result.cancelled?'已拒絕，記憶未變更。':heading+'已確認 · v'+result.version);
+            await onDecision(chat,result.cancelled?'已拒絕，記憶未變更。':heading+'已確認 · v'+result.version,{turn:preview.turn,cancelled:result.cancelled===true});
           } catch(error) {
             feedback.textContent=error.message;
             approve.disabled=reject.disabled=false;
