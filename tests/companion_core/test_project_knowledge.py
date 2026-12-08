@@ -252,3 +252,80 @@ def test_memory_confirmation_scope_refusal_expiry_and_formal_authority(chat, mon
         confirm_memory(chat, origin, offered)
     assert memory_results(chat)[0] == []
     assert retrieve(chat)[0]["reference"] == "[K:test-record@1]"
+
+
+def decision(slug, summary, title="工作計畫裁決"):
+    return note(summary, slug=slug, kind="decision", source="coordination", title=title)
+
+
+def authority_query(host, query="工作計畫裁決", history=False):
+    ids = project_turn(host)
+    try:
+        return host.knowledge.search(*ids, query, include_history=history)
+    finally:
+        host.busy = None
+
+
+def test_explicit_supersession_and_withdrawal_never_fall_back(chat):
+    active = decision("old-plan", "原案")
+    successor = decision("new-plan", "停止此案")
+    apply(chat, preview(chat, active, True))
+    apply(chat, preview(chat, successor, True))
+    assert authority_query(chat) == [{"status":"authority_conflict"}]
+    replacement = {"action":"upsert", "record":successor, "decision_attested":True, "replaces":"old-plan"}
+    checked = chat.knowledge.manage("preview", replacement)
+    assert checked["replaces"]["slug"] == "old-plan"
+    assert authority_query(chat) == [{"status":"authority_conflict"}]
+    apply(chat, checked)
+    assert [(x["reference"],x["edition"]) for x in authority_query(chat, history=True)] == [
+        ("[K:new-plan@2]","latest"), ("[K:new-plan@1]","superseded")]
+    assert [x["reference"] for x in authority_query(chat)] == ["[K:new-plan@2]"]
+    with pytest.raises(ChatError):
+        preview(chat, active, True)
+    apply(chat, chat.knowledge.manage("preview", {"action":"withdraw","slug":"new-plan"}))
+    assert authority_query(chat, history=True) == []
+    with pytest.raises(ChatError):
+        chat.knowledge.manage("preview", replacement|{"record":active,"replaces":"new-plan"})
+
+
+def test_continuation_pins_evidence_and_withdrawal_blocks_new_output(chat, monkeypatch):
+    apply(chat, preview(chat, decision("current-plan","已審核來源樣本"), True))
+    origin, turn = project_turn(chat)
+    refs = chat.knowledge.search(origin, turn, "工作計畫裁決")
+    assert len(refs)==1
+    pending = memory_proposal(chat, origin, turn)
+    confirm_memory(chat, origin, pending)
+    remembered, recall = memory_results(chat)
+    assert remembered[0]["evidence"][0]["reference"] == "[K:current-plan@1]"
+    from src.companion_core.local_outputs import LocalOutputs
+    outputs = LocalOutputs(chat, folder=object())
+    outputs.check_evidence(recall)
+    chat.knowledge = ProjectKnowledge(chat, chat.path.with_name("seed.json"))
+    assert memory_results(chat)[0][0]["evidence"][0]["summary"] == "已審核來源樣本"
+    apply(chat, chat.knowledge.manage("preview", {"action":"withdraw","slug":"current-plan"}))
+    assert memory_results(chat)[0] == [{"status":"evidence_needs_review"}]
+    with pytest.raises(ChatError):
+        outputs.check_evidence(recall)
+    assert "藍樹-731" in chat.get(origin)["turns"][0]["answer"]
+
+
+def test_expired_memory_preview_is_renewable_but_never_approved(chat, monkeypatch):
+    import src.companion_core.project_knowledge as pk
+    clock=[100.0]
+    monkeypatch.setattr(pk, "monotonic", lambda: clock[0])
+    origin, turn = project_turn(chat)
+    preview1=memory_proposal(chat, origin, turn)
+    clock[0]+=301
+    assert chat.get(origin)["memory_refresh_turn"]==turn
+    with pytest.raises(ChatError):
+        confirm_memory(chat, origin, preview1)
+    with pytest.raises(ChatError):
+        chat.knowledge.confirm_memory({"chat":origin,"turn":"wrong","action":"refresh"})
+    assert chat.knowledge.confirm_memory({"chat":origin,"turn":turn,"action":"refresh"})=={"refreshed":True}
+    assert memory_results(chat)[0]==[]
+    preview2=chat.get(origin)["memory_preview"]
+    assert preview1["approval"]!=preview2["approval"]
+    with pytest.raises(ChatError):
+        confirm_memory(chat, origin, preview1)
+    assert confirm_memory(chat, origin, preview2)["updated"] is True
+    assert memory_results(chat)[0]

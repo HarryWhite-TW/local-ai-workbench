@@ -94,6 +94,13 @@ class ProjectKnowledge:
                     UNIQUE(owner,workspace,slug,version));
                 CREATE TABLE IF NOT EXISTS project_knowledge_turns (
                     turn TEXT PRIMARY KEY REFERENCES turns(id), revision INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS knowledge_replacements (
+                    owner TEXT NOT NULL, workspace TEXT NOT NULL, retired TEXT NOT NULL,
+                    successor TEXT NOT NULL, PRIMARY KEY(owner,workspace,retired));
+                CREATE TABLE IF NOT EXISTS context_evidence (
+                    owner TEXT NOT NULL, workspace TEXT NOT NULL, subject TEXT NOT NULL,
+                    reference TEXT NOT NULL, sha256 TEXT NOT NULL,
+                    PRIMARY KEY(owner,workspace,subject,reference));
             """)
             if not self.revision(db):
                 for item in json.loads(seed.read_text(encoding="utf-8")):
@@ -129,6 +136,36 @@ class ProjectKnowledge:
             result.setdefault(row["slug"], row)
         return result
 
+    def authority(self, db, latest):
+        retired = {row[0] for row in db.execute(
+            "SELECT retired FROM knowledge_replacements WHERE owner=? AND workspace=?", self.scope(db))}
+        titles = {}
+        for slug, row in latest.items():
+            if row["kind"] == "decision" and slug not in retired:
+                # Keep unresolved conflicts sealed even when one side is withdrawn.
+                titles.setdefault(normalize(row["title"]), set()).add(slug)
+        conflict = set().union(*(group for group in titles.values() if len(group)>1))
+        return retired, conflict
+
+    def eligible(self, db, rows):
+        latest = self.latest(rows)
+        retired, conflict = self.authority(db, latest)
+        return {f"[K:{slug}@{r['version']}]":r for slug,r in latest.items()
+                if r["visibility"]=="shared" and slug not in retired | conflict}
+
+    def evidence(self, db, subject):
+        return dict(db.execute("""SELECT reference,sha256 FROM context_evidence
+                                  WHERE owner=? AND workspace=? AND subject=?""",
+                               (*self.scope(db), subject)).fetchall())
+
+    def bind_evidence(self, db, subject, refs):
+        db.executemany("INSERT OR IGNORE INTO context_evidence VALUES(?,?,?,?,?)",
+                       [(*self.scope(db),subject,ref,digest) for ref,digest in refs.items()])
+
+    def evidence_valid(self, db, refs, available=None):
+        available = self.eligible(db, self.rows(db)) if available is None else available
+        return all(ref in available and available[ref]["sha256"]==digest for ref,digest in refs.items())
+
     def history(self, db, chat_id):
         self.scope(db, chat_id)
         return self.revision(db), {row[0]:row[1] for row in db.execute(
@@ -146,6 +183,8 @@ class ProjectKnowledge:
                 raise ChatError("此回合沒有專案知識讀取權限。")
             rows = self.rows(db)
             latest = self.latest(rows)
+            retired, conflict = self.authority(db, latest)
+            available = self.eligible(db, rows)
             sealed_through = self.latest(row for row in rows if row["visibility"] != "shared")
             candidates = []
             term = normalize(query)[:220].strip()
@@ -154,6 +193,8 @@ class ProjectKnowledge:
                 words.update(block[i:i+2] for i in range(len(block)-1))
             for row in rows:
                 if (row["source"] == MEMORY_SOURCE) != memory:
+                    continue
+                if row["slug"] in retired | conflict:
                     continue
                 current = latest[row["slug"]]
                 if row["visibility"] != "shared" or current["visibility"] != "shared":
@@ -184,14 +225,45 @@ class ProjectKnowledge:
                                 "reference":f"[K:{row['slug']}@{row['version']}]",
                                 "edition":"latest" if current else "superseded"})
             if found:
+                dependencies = {}
+                checked = []
+                by_ref = {f"[K:{r['slug']}@{r['version']}]":r for r in rows}
+                for item in found:
+                    ref = item["reference"]
+                    if memory:
+                        evidence = self.evidence(db, ref)
+                        if not self.evidence_valid(db, evidence, available):
+                            # Do not return the title, summary or citation for stale derived memory.
+                            checked.append({"status":"evidence_needs_review"})
+                            continue
+                        if evidence:
+                            item["evidence"] = [{k:available[key][k] for k in
+                                                ("title","summary","kind","scope","date","sha256")}
+                                                | {"reference":key} for key in evidence]
+                            dependencies.update(evidence)
+                    dependencies[ref] = by_ref[ref]["sha256"]
+                    checked.append(item)
                 self.mark(db, turn, self.revision(db))
+                self.bind_evidence(db, turn, dependencies)
+                found = checked
+            if not memory and conflict:
+                for slug in sorted(conflict):
+                    r = latest[slug]
+                    if r["visibility"] == "shared" and (not term or term in normalize(r["title"] + " "+r["slug"]+" "+r["scope"]+" "+r["summary"]) or
+                            any(word in normalize(r["title"]+" "+r["slug"]+" "+r["scope"]) for word in words)):
+                        found.append({"status":"authority_conflict"})
+                        break
             return found
 
     def manage(self, action, body):
         with self.chat.lock, self.chat.connect() as db:
             self.scope(db)
             if action == "list" and not body:
-                return {"records": list(self.latest(row for row in self.rows(db) if row["source"] != MEMORY_SOURCE).values()),
+                latest = self.latest(row for row in self.rows(db) if row["source"] != MEMORY_SOURCE)
+                retired, conflict = self.authority(db, latest)
+                return {"records":[r | {"authority": "retired" if slug in retired else
+                                       "conflict" if slug in conflict else "independent"}
+                                   for slug,r in latest.items()],
                         "sources": SOURCE_LABELS, "kinds": {k:sorted(v) for k,v in SOURCES_FOR.items()}}
             if self.chat.busy:
                 raise ChatError("請等目前回合完成，再更新模型可見的知識。")
@@ -209,13 +281,18 @@ class ProjectKnowledge:
                 if pending["unchanged"]:
                     return {"unchanged":True, "version":pending["version"]}
                 self.append(db, pending["record"], pending["version"], "operator_confirmed")
+                if pending["replaces"]:
+                    db.execute("INSERT INTO knowledge_replacements VALUES(?,?,?,?)",
+                               (*self.scope(db),pending["replaces"],pending["record"]["slug"]))
                 return {"updated":True, "version":pending["version"],"revision":self.revision(db)}
             raise ChatError("找不到指定知識操作。")
 
     def preview(self, db, body):
         action = body.get("action")
         rows = self.rows(db)
-        if action=="upsert" and set(body)=={"action","record","decision_attested"}:
+        replaces = ""
+        if action=="upsert" and set(body) in ({"action","record","decision_attested"},
+                                               {"action","record","decision_attested","replaces"}):
             record = valid_record(body["record"])
             if record["kind"]=="decision" and body["decision_attested"] is not True:
                 raise ChatError("請確認此摘要對應已取得的正式裁決。")
@@ -231,18 +308,33 @@ class ProjectKnowledge:
             raise ChatError("知識更新格式不正確。")
         latest = self.latest(rows)
         old = latest.get(record["slug"])
+        retired, _ = self.authority(db, latest)
+        replaces = body.get("replaces","")
+        if not isinstance(replaces,str) or (replaces and (
+                not ID.fullmatch(replaces) or replaces == record["slug"] or replaces in retired or
+                replaces not in latest or latest[replaces]["kind"]!="decision" or
+                record["kind"]!="decision" or record["visibility"]!="shared" or
+                record["slug"] in retired)):
+            raise ChatError("取代必須明確選擇另一筆尚未被取代的正式裁決。")
+        if action=="upsert" and record["slug"] in retired and record["visibility"]=="shared":
+            raise ChatError("此裁決已被正式取代；不能以編輯方式重新啟用。")
+        # A previously retired ancestor can never be made a successor, so edges cannot cycle.
         if old and old["source"] == MEMORY_SOURCE:
             raise ChatError("對話記憶請由聊天提出變更並確認。")
         if old and old["kind"] != record["kind"]:
             raise ChatError("資料性質須維持原類型，正式裁決請另建並明確確認。")
-        same = old and all(old[key]==record[key] for key in NOTE_FIELDS)
+        same = not replaces and old and all(old[key]==record[key] for key in NOTE_FIELDS)
         if len(rows)>=768 and not same:
             raise ChatError("專案知識版本已達上限。")
         approval = str(uuid4())
         version = (old["version"] if old else 0) + (0 if same else 1)
         self.pending = {"approval":approval,"record":record,"version":version,
-                        "unchanged":bool(same),"revision":self.revision(db),"until":monotonic()+300}
-        return {k:self.pending[k] for k in ("approval","record","version","unchanged")}
+                        "unchanged":bool(same),"revision":self.revision(db),"until":monotonic()+300,
+                        "replaces":replaces}
+        result = {k:self.pending[k] for k in ("approval","record","version","unchanged")}
+        if replaces:
+            result["replaces"] = {k:latest[replaces][k] for k in ("slug","title","version")}
+        return result
 
 
     def offer_memory(self, chat_id, turn, action, kind, title, summary, reference):
@@ -269,20 +361,36 @@ class ProjectKnowledge:
                     kind=kind, source=MEMORY_SOURCE, date=date.today().isoformat(),
                     title=title, scope="使用者確認的工作記憶", summary=summary, visibility="shared",
                 ), memory=True)
-            self.memory_pending = {"chat": chat_id, "turn": turn, "action": action, "record": record,
+            refs = self.evidence(db, turn)
+            if current:
+                refs.update(self.evidence(db, f"[K:{current['slug']}@{current['version']}]"))
+                refs.pop(f"[K:{current['slug']}@{current['version']}]", None)
+            if action != "withdraw" and not self.evidence_valid(db, refs):
+                raise ChatError("工作引用已失效，請先核對仍有效的來源。")
+            self.memory_pending = {"refs": refs, "chat": chat_id, "turn": turn, "action": action, "record": record,
                                    "version": current["version"] + 1 if current else 1,
                                    "revision": self.revision(db), "approval": str(uuid4()),
                                    "until": monotonic() + 300}
 
-    def memory_preview(self, db, chat_id):
+    def eligible_memory_draft(self, db, chat_id):
         self.scope(db, chat_id)
         pending = self.memory_pending
-        if (not pending or pending["chat"] != chat_id or pending["until"] <= monotonic()
+        if (not pending or pending["chat"] != chat_id
                 or pending["revision"] != self.revision(db) or self.chat.busy):
             return None
         latest = db.execute("SELECT id,status FROM turns WHERE chat=? ORDER BY rowid DESC LIMIT 1",
                             (chat_id,)).fetchone()
         if not latest or latest["id"] != pending["turn"] or latest["status"] != "complete":
+            return None
+        return pending
+
+    def memory_refresh_needed(self, db, chat_id):
+        pending = self.eligible_memory_draft(db, chat_id)
+        return pending["turn"] if pending and pending["until"] <= monotonic() else None
+
+    def memory_preview(self, db, chat_id):
+        pending = self.eligible_memory_draft(db, chat_id)
+        if not pending or pending["until"] <= monotonic():
             return None
         record = pending["record"]
         return dict(turn=pending["turn"], action=pending["action"], approval=pending["approval"],
@@ -290,6 +398,16 @@ class ProjectKnowledge:
                     title=record["title"], summary=record["summary"])
 
     def confirm_memory(self, body):
+        if body.get("action") == "refresh" and set(body) == {"chat","action","turn"}:
+            with self.chat.lock, self.chat.connect() as db:
+                pending = self.eligible_memory_draft(db, body["chat"])
+                if (not pending or type(body["turn"]) is not str or body["turn"] != pending["turn"]
+                        or pending["until"] > monotonic()
+                        or (pending["action"] != "withdraw" and not self.evidence_valid(db, pending["refs"]))):
+                    raise ChatError("原記憶草稿已不可重新核對，沒有保存或傳送。")
+                # Local preview only. An expired token is never valid again.
+                pending.update(approval=str(uuid4()), until=monotonic()+300)
+                return {"refreshed":True}
         if not isinstance(body.get("chat"), str) or not isinstance(body.get("approval"), str):
             raise ChatError("記憶確認格式不正確。")
         with self.chat.lock, self.chat.connect() as db:
@@ -308,7 +426,11 @@ class ProjectKnowledge:
             if editing:
                 record = valid_record(record | {"title": body["title"], "summary": body["summary"]},
                                       memory=True)
+            if editing and not self.evidence_valid(db, pending["refs"]):
+                raise ChatError("工作引用已失效，請重新核對。")
             self.append(db, record, pending["version"], f"conversation_confirmed:{pending['turn']}")
+            if editing:
+                self.bind_evidence(db, f"[K:{record['slug']}@{pending['version']}]", pending["refs"])
             # Keep the original capture conversation usable at v1. A revision
             # request can contain the old wording even without a tool return,
             # so automatic replay of that conversation must use the old epoch.

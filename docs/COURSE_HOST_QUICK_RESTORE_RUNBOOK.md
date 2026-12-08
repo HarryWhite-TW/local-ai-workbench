@@ -185,3 +185,15 @@ Use a dedicated Windows Python environment from `requirements-companion-lock.txt
 
 Open http://127.0.0.1:47767/ in a separate Chrome window. The first GPU shader compile may take longer. New state/credentials are deliberately not recreated by the archive. Exact authenticated native diagnosis depends on the existing Windows verified runtime, account and local instructions; do not defeat that check if unavailable. The preserved review is evidence, not an instruction to rerun the original proposal.
 
+
+
+## Context Intelligence Phase I checkpoint (2026-12-08)
+
+This independent engineering checkpoint does not replace the daily product.
+Clone the nexus-context-intelligence-checkpoint-20261208 branch in a new directory.
+Follow the Phase I private archive recovery note and check both the outer ZIP SHA-256
+and every candidate file against CANDIDATE-SHA256.json. The public Git tree omits
+only the private A4 entry scene and tide texture, and has this updated runbook.
+Use a new isolated local state directory and an already approved Python environment.
+Do not restore credentials, databases or historic approval state. A basic recovery
+check does not repeat real-provider or human-approval acceptance.

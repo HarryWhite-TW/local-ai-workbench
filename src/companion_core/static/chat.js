@@ -659,49 +659,13 @@
     card.append(approve,reject,feedback);
     return card;
   }
-  function memoryApproval(chat, preview) {
-    const card=text('section','');
-    card.className='chat-work-card';
-    const withdrawing=preview.action==='withdraw';
-    const heading={create:'保存工作記憶',update:'更新工作記憶',withdraw:'撤回工作記憶'}[preview.action];
-    const explanation=withdrawing
-      ? '確認後，其他對話不再查找這份記憶。原始對話與歷史紀錄仍保留。'
-      : '確認後，同一帳戶與工作區的後續對話可以查找這份摘要。請核對並移除任何敏感內容。';
-    card.append(text('h3',heading),text('p',explanation),text('p',preview.kind+' · v'+preview.version));
-    const title=document.createElement('input'), summary=document.createElement('textarea');
-    if(withdrawing){
-      card.append(text('strong',preview.title),text('p',preview.summary));
-    }else{
-      title.type='text';title.maxLength=80;title.value=preview.title;
-      summary.maxLength=680;summary.rows=4;summary.value=preview.summary;
-      const titleLabel=text('label','標題'), summaryLabel=text('label','摘要');
-      titleLabel.append(title);summaryLabel.append(summary);
-      card.append(titleLabel,summaryLabel);
-    }
-    const approve=text('button',heading), reject=text('button','拒絕');
-    approve.type=reject.type='button';
-    approve.className='primary-button';reject.className='secondary-button';
-    const feedback=text('p','');feedback.setAttribute('role','status');
-    async function decide(choice){
-      approve.disabled=reject.disabled=true;
-      try {
-        const body={chat,approval:preview.approval,action:choice};
-        if(choice==='apply'&&!withdrawing)Object.assign(body,{title:title.value,summary:summary.value});
-        const result=await api('memory-confirm',body);
-        if(selected!==chat)return;
-        if(!result.updated&&!result.cancelled)throw Error('本機未確認記憶狀態。');
-        rendered='';
-        await read();
-        notice(result.cancelled?'已拒絕，記憶未變更。':heading+'已確認 · v'+result.version);
-      } catch(error) {
-        feedback.textContent=error.message;
-        approve.disabled=reject.disabled=false;
-      }
-    }
-    approve.onclick=()=>void decide('apply');
-    reject.onclick=()=>void decide('cancel');
-    card.append(approve,reject,feedback);
-    return card;
+  let memoryCards;
+  function getMemoryCards(){
+    return memoryCards??=window.NexusMemoryCards.create({text,api,onDecision:async(chat,message)=>{
+      if(selected!==chat)return;
+      rendered='';await read();
+      if(message&&selected===chat)notice(message);
+    }});
   }
   function syncReadingControls() {
     const scroller=el('chat-messages');
@@ -835,7 +799,8 @@
       const labels={pending:'正在回答',complete:'已完成',interrupted:'已中斷',failed:'未完成回答 · 失敗',cancelled:'已取消',awaiting_work_share:'等待分享決定'};
       answer.append(text('strong','Companion · '+(labels[delivery]||delivery)),stamp,body);
       stamp.textContent+=' · 思考：'+(turn.requested_effort||'由服務決定');
-      if(conversation.memory_preview?.turn===turn.id)answer.append(memoryApproval(id,conversation.memory_preview));
+      if(conversation.memory_preview?.turn===turn.id)answer.append(getMemoryCards().approval(id,conversation.memory_preview));
+      else if(conversation.memory_refresh_turn===turn.id)answer.append(getMemoryCards().expired(id,turn.id));
       if(turn.work_share){
         answer.append(receiptApproval(id,turn));
       }else if(delivery==='work_share_expired'){
@@ -1412,6 +1377,9 @@
     options(knowledgeInput('source'),available,value||available[0]?.id||'','');
     el('project-knowledge-attest-wrap').hidden=kind!=='decision';
     el('project-knowledge-attest').checked=false;
+    el('project-knowledge-replaces-wrap').hidden=kind!=='decision';
+    const prior=(knowledgeData?.records||[]).filter(r=>r.kind==='decision'&&r.authority!=='retired'&&r.slug!==knowledgeInput('slug').value);
+    options(el('project-knowledge-replaces'),prior.map(r=>({id:r.slug,label:r.title+' · '+r.slug+' @'+r.version})),'','不取代其他裁決');
   }
   function fillKnowledge(){
     const selected=el('project-knowledge-list').value;
@@ -1430,7 +1398,7 @@
   }
   async function refreshKnowledge(selected=''){
     knowledgeData=await api('project-knowledge-list',{});
-    options(el('project-knowledge-list'),knowledgeData.records.map(row=>({id:row.slug,label:row.title+' · v'+row.version})),selected,'新增摘要');
+    options(el('project-knowledge-list'),knowledgeData.records.map(row=>({id:row.slug,label:row.title+' · v'+row.version+(row.authority==='retired'?'（已取代）':row.authority==='conflict'?'（待裁決）':'')})),selected,'新增摘要');
     options(knowledgeInput('kind'),Object.entries(knowledgeKinds).map(([id,label])=>({id,label})),'observation','');
     fillKnowledge();
   }
@@ -1445,7 +1413,9 @@
       const {record,version}=result;
       const visible={shared:'允許模型查找',local:'僅本機',withdrawn:'撤回分享',expired:'已失效'}[record.visibility];
       el('project-knowledge-review').textContent=[record.title+' · v'+version,knowledgeKinds[record.kind],
-        knowledgeData.sources[record.source]+' · '+record.date,record.scope,visible,'',record.summary].join('\n');
+        knowledgeData.sources[record.source]+' · '+record.date,record.scope,visible,
+        result.replaces?'取代：'+result.replaces.title+' · '+result.replaces.slug+' @'+result.replaces.version+'（撤回新版不會恢復舊版）':'',
+        '',record.summary].join('\n');
       knowledgeStatus.textContent=result.unchanged?'內容相同，確認也不會建立新版本。':'核對這份摘要與可見性，再確認變更。';
     }
   }
@@ -1484,7 +1454,8 @@
   el('project-knowledge-form').onsubmit=event=>{
     event.preventDefault();
     const record=Object.fromEntries(knowledgeFields.map(key=>[key,knowledgeInput(key).value]));
-    void knowledgeAction('preview',{action:'upsert',record,decision_attested:el('project-knowledge-attest').checked});
+    const replaces=record.kind==='decision'?el('project-knowledge-replaces').value:'';
+    void knowledgeAction('preview',{action:'upsert',record,decision_attested:el('project-knowledge-attest').checked,replaces});
   };
   for(const action of ['withdraw','expire']){
     el('project-knowledge-'+action).onclick=()=>void knowledgeAction('preview',{action,slug:el('project-knowledge-list').value});

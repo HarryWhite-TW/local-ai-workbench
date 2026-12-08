@@ -213,3 +213,35 @@ def test_native_notification_burst_keeps_result_and_actual_terminal(tmp_path):
     client._read()
     assert list(client.messages.queue) == [delta, complete, terminal, None]
     assert client.events_seen["item/agentMessage/delta"] == 256
+
+def test_model_catalog_v2_real_checkout_passes_full_capture_before_excerpt(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from pathlib import Path
+    from src.companion_core import native_collaboration as native
+    from src.companion_core.native_work import capture_sources
+
+    selection = native.SCOPES["model-catalog-v2"]
+    original = capture_sources(native.REPOSITORY, selection, native.SOURCE_FILES)
+    assert [r["key"] for r in original] == selection
+    for record in original:
+        raw = (native.REPOSITORY / record["name"]).read_bytes()
+        assert len(raw) == record["bytes"]
+        assert sha256(raw).hexdigest() == record["sha256"]
+
+    # Only the untracked personal rules file is replaced by a fixture. Product
+    # sources, allowlist, source limits and model-catalog-v2 excerpting are real.
+    rules = tmp_path / "rules.md"
+    rules.write_text("# Isolated read-only test rules", encoding="utf-8")
+    monkeypatch.setattr(native, "instruction_path", lambda: rules)
+    work = SimpleNamespace(chat=SimpleNamespace(workspace=str(tmp_path)))
+    snapshots = native.NativeCollaboration.capture(work, str(tmp_path), selection)
+    assert len(snapshots) == len(original) + 1
+    for full, snapshot in zip(original, snapshots):
+        assert full["key"] == snapshot["key"]
+        assert snapshot.get("original_sha256", snapshot["sha256"]) == full["sha256"]
+        if full["key"] in native.CATALOG_EXCERPTS:
+            assert all(anchor in snapshot["text"] for anchor, *_ in native.CATALOG_EXCERPTS[full["key"]])
+            assert snapshot["bytes"] < full["bytes"]
+    root = Path(native.REPOSITORY)
+    html = (root / "src/companion_core/static/index.html").read_text(encoding="utf-8")
+    assert html.index('src="/chat-memory-cards.js"') < html.index('src="/chat.js"')

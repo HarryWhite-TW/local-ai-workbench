@@ -15,6 +15,7 @@
   <script src="/controlled-code.js" defer></script>
   <script src="/trace-workspace.js" defer></script>
   <script src="/chat-presence.js" defer></script>
+  <script src="/chat-memory-cards.js" defer></script>
   <script src="/chat.js" defer></script>
   <link rel="stylesheet" href="/nexus.css">
   <script defer src="/workspace-glass.js"></script>
@@ -366,6 +367,7 @@
         <label for="project-knowledge-summary">已整理的非敏感摘要</label><textarea id="project-knowledge-summary" rows="5" maxlength="680" required></textarea>
         <label for="project-knowledge-visibility">可見性</label><select id="project-knowledge-visibility"><option value="shared">核准後允許模型查找</option><option value="local">僅本機保存</option></select>
         <label id="project-knowledge-attest-wrap" hidden><input id="project-knowledge-attest" type="checkbox"> 我已核對這是取得的正式工程協調裁決</label>
+        <label id="project-knowledge-replaces-wrap" hidden>明確取代既有裁決（選填）<select id="project-knowledge-replaces"></select></label>
         <div class="chat-toolbar"><button type="submit" class="secondary-button">預覽更新</button><button id="project-knowledge-withdraw" type="button" class="text-button" disabled>撤回分享</button><button id="project-knowledge-expire" type="button" class="text-button" disabled>標記失效</button></div>
       </form>
       <pre id="project-knowledge-review" class="chat-source-text" hidden></pre>

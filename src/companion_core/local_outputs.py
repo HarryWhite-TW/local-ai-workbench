@@ -240,6 +240,13 @@ class LocalOutputs:
             except (OSError, UnicodeError):
                 raise ChatError("Windows 無法安全完成這項成果操作。") from None
 
+    def check_evidence(self, turn):
+        knowledge = getattr(self.chat, "knowledge", None)
+        if knowledge:
+            with self.chat.connect() as db:
+                if not knowledge.evidence_valid(db, knowledge.evidence(db, turn)):
+                    raise ChatError("此成果的知識或工作參照已變更，請重新核對後另建草稿。")
+
     def operation(self, action, body, owner, work):
         if action == "list" and set(body) == {"chat"}:
             return self.folder.list()
@@ -250,6 +257,7 @@ class LocalOutputs:
                          and t.get("answer")), None)
             if turn is None:
                 raise ChatError("請選擇這段對話中已完成的回答。")
+            self.check_evidence(turn["id"])
             name = "nexus-" + turn["id"] + ".md"
             if not NAME.fullmatch(name):
                 raise ChatError("此回答的識別無法用於建立成果。")
@@ -262,7 +270,7 @@ class LocalOutputs:
                 pass
             token = str(uuid4())
             self.pending = {"token": token, "owner": owner, "work": work, "name": name, "data": data,
-                            "root_id": root_id, "until": monotonic() + 300}
+                            "root_id": root_id, "turn": turn["id"], "until": monotonic() + 300}
             return {"token": token, "name": name, "path": str(self.folder.root / name),
                     "text": content, "sha256": digest}
         if action in ("save", "cancel") and set(body) == {"chat", "token"}:
@@ -271,7 +279,10 @@ class LocalOutputs:
                     or grant["until"] <= monotonic()):
                 raise ChatError("成果確認已失效，請重新預覽。")
             self.pending = None
-            return self.folder.save(grant) if action == "save" else {}
+            if action == "save":
+                self.check_evidence(grant["turn"])
+                return self.folder.save(grant)
+            return {}
         if action == "inspect" and set(body) == {"chat", "name"}:
             self.view = None
             record, key = self.folder.inspect(body["name"])

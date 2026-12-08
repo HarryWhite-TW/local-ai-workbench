@@ -231,6 +231,9 @@ class Conversations:
                 result["turns"].append(value)
             if self.knowledge:
                 result["memory_preview"] = self.knowledge.memory_preview(db, ident)
+                expired = self.knowledge.memory_refresh_needed(db, ident)
+                if expired:
+                    result["memory_refresh_turn"] = expired
             if workspace != self.workspace or self._project_owner(db) != account:
                 raise ChatError('帳戶或工作區已變更，請重新讀取對話。')
             return result
@@ -468,6 +471,7 @@ class Conversations:
             chat_id = body["chat"]
             history = []
             knowledge_revision, knowledge_turns, inherited_knowledge = None, {}, False
+            inherited_refs = {}
             if chat_id:
                 old = self.get(chat_id)
                 if old["account"] != account:
@@ -503,6 +507,9 @@ class Conversations:
                         history.extend(self._input(turn["question"], turn["sources"], turn["created"]))
                         history.append({"role": "assistant", "content": turn["answer"]})
                         inherited_knowledge |= from_revision is not None
+                        if from_revision is not None:
+                            with self.connect() as db:
+                                inherited_refs.update(self.knowledge.evidence(db, turn["id"]))
             routing = None
             if natural:
                 from .natural_work import routing_instructions
@@ -525,6 +532,7 @@ class Conversations:
                            (turn_id,'pending',effort,request_key,digest,account,self.workspace))
                 if inherited_knowledge:
                     self.knowledge.mark(db, turn_id, knowledge_revision)
+                    self.knowledge.bind_evidence(db, turn_id, inherited_refs)
                 if handoff:
                     self.delegation.insert(db, turn_id, "AWAITING_ANSWER",
                                            {"kind": "preview", "answer": turn_id, "e1": True})
