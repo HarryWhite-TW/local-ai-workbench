@@ -203,3 +203,16 @@ check does not repeat real-provider or human-approval acceptance.
 
 This independent preservation checkpoint is LIMITED TECHNICAL ACCEPTANCE, not a production release.
 Clone the nexus-interaction-experience-checkpoint-20261209 branch. The authorized private preservation repository holds the matching exact candidate, visual assets, SHA-256 manifest, and INTERACTION-RECOVERY.md. Check those before recovery. Keep credentials and historical approval state off the restored workspace.
+
+
+## Adaptive Autonomy checkpoint (2026-12-09)
+
+Status: CLOSED — LIMITED TECHNICAL ACCEPTANCE. Do not replace the daily product.
+Use the private preservation release tagged
+'adaptive-autonomy-checkpoint-20261209' for the exact candidate, checksums,
+isolated restore instructions, and offline evidence. The public Git branch
+'nexus-adaptive-autonomy-checkpoint-20261209' omits the restricted Prism scene
+and tide image, historical approvals, and all runtime state. The private
+package is required for a complete visual restore. Do not stage those assets.
+Restore into a new directory; use the existing dependency lock with an
+approved environment. Do not replay old approvals or import a live database.

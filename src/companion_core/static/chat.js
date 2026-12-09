@@ -661,6 +661,7 @@
   }
   const guided=window.NexusGuidedWork.create({text,el,rerender:()=>{rendered='';void read();}});
   const declinedMemory=new Set();
+  const adaptive=window.NexusAdaptive?.create({text,api,el,changed:()=>{rendered='';return read();},active:id=>id===selected&&!authChanging});
   let memoryCards;
   function getMemoryCards(){
     return memoryCards??=window.NexusMemoryCards.create({text,api,onDecision:async(chat,message,event)=>{
@@ -881,6 +882,9 @@
           else optionalAction(button);
         }
       }
+      if(adaptive?.developer()&&turn.status==='complete')answer.append(adaptive.execution(turn));
+      if(conversation.knowledge_draft?.turn===turn.id&&adaptive)answer.append(adaptive.review(id,conversation.knowledge_draft));
+      if(conversation.provenance_review&&turn===conversation.turns.at(-1)&&adaptive)answer.append(adaptive.provenance(id));
       const workSurfaces=[];
       for(const p of proposals.filter(p=>p.turn===turn.id)){
         const card=workCard(p);

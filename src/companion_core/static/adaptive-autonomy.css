@@ -1,0 +1,9 @@
+.adaptive-decision { margin-block: 1rem; padding: 1rem; }
+.adaptive-decision h3 { margin: 0 0 .35rem; }
+.adaptive-compare { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .75rem; }
+.adaptive-compare > div { border: 1px solid currentColor; border-radius: .55rem; padding: .75rem; }
+.adaptive-compare p, .adaptive-proof p, .adaptive-proof blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.adaptive-proof { margin-block: .65rem; }
+.adaptive-proof summary { cursor: pointer; }
+.adaptive-receipt { margin-block: .65rem; }
+@media (max-width: 680px) { .adaptive-compare { grid-template-columns: 1fr; } }

@@ -396,3 +396,124 @@ def test_guidance_preserves_real_output_and_memory_approval_contracts(chat, choi
     with pytest.raises(ChatError):
         chat.delegation.respond(action)
 
+
+
+
+def adaptive_offer(chat, *, sources="[]"):
+    formal = note("先保留前一階段", slug="formal-decision", kind="decision", source="coordination")
+    assert apply(chat, preview(chat, formal, attested=True))["version"] == 1
+    chat_id, turn = project_turn(chat)
+    excerpt = "已校對的正式裁決：本輪以可核對來源支援知識更新。"
+    with chat.connect() as db:
+        db.execute("UPDATE turns SET question=?, sources=? WHERE id=?", (excerpt, sources, turn))
+    return chat_id, turn, excerpt
+
+
+def test_provenance_preserves_history_and_requires_exact_single_attestation(chat, monkeypatch):
+    import src.companion_core.project_knowledge as knowledge
+
+    base = note("原主線只記錄 Interaction 保全。", slug="mainline", kind="decision",
+                source="coordination", title="原主線", scope="Project v3.2 §14.6")
+    mixed = base | {"summary": base["summary"] +
+                    "依 2026-12-09 正式裁決，First Dogfood 限定技術接受。公開工程基準維持原版。"}
+    with chat.connect() as db:
+        chat.knowledge.append(db, base, 2, "operator_confirmed")
+        chat.knowledge.append(db, mixed, 3, "operator_confirmed")
+        hashes = {r["version"]:r["sha256"] for r in chat.knowledge.rows(db) if r["slug"] == "mainline"}
+    monkeypatch.setattr(knowledge, "PROVENANCE_BASE_SHA", hashes[2])
+    monkeypatch.setattr(knowledge, "PROVENANCE_MIXED_SHA", hashes[3])
+    chat_id, turn = project_turn(chat)
+    complete_adaptive(chat, turn)
+    assert chat.get(chat_id)["provenance_review"]
+    draft = chat.knowledge.manage("provenance-preview", {"chat":chat_id})
+    body = {"chat":chat_id, "approval":draft["approval"], "decision_attested": True}
+    assert "First Dogfood" not in draft["mainline"]["summary"]
+    assert draft["supplement"]["summary"] == "First Dogfood 限定技術接受。"
+    for wrong in [body | {"decision_attested":False}, body | {"chat":str(uuid4())},
+                  body | {"approval":"not-the-reviewed-preview"}, body | {"record":{}}]:
+        with pytest.raises(ChatError):
+            chat.knowledge.manage("provenance-apply", wrong)
+    with monkeypatch.context() as changed_clock:
+        changed_clock.setattr(knowledge, "monotonic", lambda: float("inf"))
+        with pytest.raises(ChatError):
+            chat.knowledge.manage("provenance-apply", body)
+    assert apply(chat, preview(chat, note("其他資料更新")))["version"] == 2
+    with pytest.raises(ChatError):
+        chat.knowledge.manage("provenance-apply", body)
+    with chat.connect() as db:
+        assert not any(r["version"]==4 for r in chat.knowledge.rows(db))
+    fresh = chat.knowledge.manage("provenance-preview", {"chat":chat_id})
+    body["approval"] = fresh["approval"]
+    assert chat.knowledge.manage("provenance-apply", body)["supplement_version"] == 1
+    with pytest.raises(ChatError):
+        chat.knowledge.manage("provenance-apply", body)
+    with chat.connect() as db:
+        rows = chat.knowledge.rows(db)
+        mainline = {r["version"]:r["sha256"] for r in rows if r["slug"]=="mainline"}
+        assert mainline == hashes | {4:hashes[2]}
+        assert "[K:mainline@3]" not in chat.knowledge.eligible(db, rows)
+        assert "[K:connected-first-dogfood@1]" in chat.knowledge.eligible(db, rows)
+    assert "provenance_review" not in chat.get(chat_id)
+
+
+def complete_adaptive(chat, turn):
+    with chat.connect() as db:
+        db.execute("UPDATE turns SET status='complete', answer=? WHERE id=?", ("待核對知識", turn))
+    chat.busy = None
+
+
+def test_adaptive_exact_review_cannot_write_until_attested_and_is_single_use(chat):
+    chat_id, turn, excerpt = adaptive_offer(chat)
+    ref = "[K:formal-decision@1]"
+    chat.knowledge.offer_knowledge_update(chat_id, turn, ref, "改為核對知識來源", "2026-12-09", excerpt)
+    with chat.connect() as db:
+        assert chat.knowledge.current_knowledge_draft(db, chat_id) is None
+    complete_adaptive(chat, turn)
+    draft = chat.get(chat_id)["knowledge_draft"]
+    assert draft["before"]["summary"] == "先保留前一階段"
+    assert draft["record"]["summary"] == "改為核對知識來源"
+    assert draft["record"]["visibility"] == "shared" and draft["version"] == 2
+    assert next(r for r in chat.knowledge.manage("list", {})["records"] if r["kind"] == "decision")["version"] == 1
+    body = {"chat":chat_id, "proposal":draft["id"], "decision_attested":True}
+    with pytest.raises(ChatError):
+        chat.knowledge.manage("guided-apply", body | {"decision_attested":False})
+    with pytest.raises(ChatError):
+        chat.knowledge.manage("guided-apply", body | {"record":{"visibility":"local"}})
+    assert chat.knowledge.manage("guided-apply", body)["version"] == 2
+    with pytest.raises(ChatError):
+        chat.knowledge.manage("guided-apply", body)
+    assert "knowledge_draft" not in chat.get(chat_id)
+
+
+def test_adaptive_rejects_unknown_excerpt_old_version_and_one_time_sources(chat):
+    chat_id, turn, excerpt = adaptive_offer(chat)
+    for ref, source_date, quote in [
+        ("[K:formal-decision@2]", "2026-12-09", excerpt),
+        ("[K:formal-decision@1]", "2025-12-09", excerpt),
+        ("[K:formal-decision@1]", "2026-12-09", "這段看似合理但不是本輪提供的正式來源。"),
+    ]:
+        with pytest.raises(ChatError):
+            chat.knowledge.offer_knowledge_update(chat_id, turn, ref, "不該保存的摘要", source_date, quote)
+    with chat.connect() as db:
+        db.execute("UPDATE turns SET sources=? WHERE id=?",
+                   (json.dumps([{"key":"document:one-time"}]), turn))
+    with pytest.raises(ChatError):
+        chat.knowledge.offer_knowledge_update(chat_id, turn, "[K:formal-decision@1]",
+                                              "不應回流", "2026-12-09", excerpt)
+
+
+def test_adaptive_rechecks_drift_and_expiry(chat, monkeypatch):
+    chat_id, turn, excerpt = adaptive_offer(chat)
+    ref = "[K:formal-decision@1]"
+    chat.knowledge.offer_knowledge_update(chat_id, turn, ref, "準備更新", "2026-12-09", excerpt)
+    complete_adaptive(chat, turn)
+    draft = chat.get(chat_id)["knowledge_draft"]
+    body = {"chat":chat_id, "proposal":draft["id"], "decision_attested":True}
+    with monkeypatch.context() as m:
+        m.setattr("src.companion_core.project_knowledge.monotonic", lambda: float("inf"))
+        with pytest.raises(ChatError):
+            chat.knowledge.manage("guided-apply", body)
+    assert apply(chat, preview(chat, note("另有變動")))["version"] == 2
+    assert "knowledge_draft" not in chat.get(chat_id)
+    with pytest.raises(ChatError):
+        chat.knowledge.manage("guided-apply", body)

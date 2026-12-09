@@ -7,8 +7,19 @@ import pytest
 
 from src.companion_core.chat import Conversations, now
 from src.companion_core.codex_trial import LocalTrialIdentity, OWNER, seed_receipts
-from src.companion_core.codex_work_agent import AWAITING, CodexWorkAgent, MODEL, RunningAgent
+from src.companion_core.codex_work_agent import AWAITING, CodexWorkAgent, MODEL, RunningAgent, allow_knowledge_history
 from src.companion_core.siwc import ChatError
+
+
+@pytest.mark.parametrize(("question", "requested", "expected"), [
+    ("依現在查得到的正式專案知識交付接手清單", True, False),
+    ("請比較目前與舊版正式裁決", True, True),
+    ("請比較目前與舊版正式裁決", False, False),
+    ("請查歷史版本並保存為 Markdown", True, False),
+    ("Compare historical versions and save", True, False),
+])
+def test_current_work_does_not_accidentally_use_superseded_knowledge(question, requested, expected):
+    assert allow_knowledge_history(question, requested) is expected
 
 
 @pytest.fixture

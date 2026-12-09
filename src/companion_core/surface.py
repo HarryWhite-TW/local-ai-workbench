@@ -289,7 +289,8 @@ def make_server(surface, chat=None, work=None, *, port=0, native_codex=None, pri
                                    "/organize.js", "/organize.css", "/reading.js", "/nexus.js", "/nexus.css", "/native-codex.js", "/native-codex.css", "/engineering-pilot.js", "/controlled-code.js", "/conversation-mode.js", "/conversation-workspace.js", "/conversation-workspace.css", "/desktop.css",
                                    "/trace-workspace.js", "/trace-workspace.css", "/trace-liquid-metal.js",
                                    "/chat-presence.js", "/chat-presence.css", "/chat-memory-cards.js",
-                                   "/guided-work.js", "/guided-work.css", "/prism-worlds.js", "/prism-worlds.css"):
+                                   "/guided-work.js", "/guided-work.css", "/prism-worlds.js", "/prism-worlds.css",
+                                   "/adaptive-autonomy.js", "/adaptive-autonomy.css"):
                     name = "index.html" if self.path == "/" else self.path[1:]
                     mime = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}[Path(name).suffix]
                     content = (assets / name).read_bytes()

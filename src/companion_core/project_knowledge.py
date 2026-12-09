@@ -37,6 +37,8 @@ MEMORY_KINDS = {
     "settled": "使用者已選方向", "next-step": "未完成事項",
 }
 MEMORY_SOURCE = "conversation"
+PROVENANCE_BASE_SHA = "93fc0b077f834cecb6cd3084ac78cef6f325949855af433f4644c0bf8a845ecc"
+PROVENANCE_MIXED_SHA = "bf1e0bd3666331ba9d00086ad1e5e11580826f13b89354dc96f7df3bb6f44bb5"
 NOTE_FIELDS = {"slug", "kind", "source", "date", "title", "scope", "summary", "visibility"}
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}\Z")
 PRIVATE = re.compile(r"(?i)[a-z]:[\\/]|\\\\|/(?:users|home|etc|mnt|var|tmp)/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?://|[\x00-\x08\x0b-\x1f\x7f]")
@@ -83,6 +85,8 @@ class ProjectKnowledge:
         self.chat = chat
         self.pending = None
         self.memory_pending = None
+        self.knowledge_draft = None
+        self.provenance_pending = None
         self.owner = chat._project_owner(None)
         self.workspace = chat.workspace
         with chat.connect() as db:
@@ -267,6 +271,10 @@ class ProjectKnowledge:
                         "sources": SOURCE_LABELS, "kinds": {k:sorted(v) for k,v in SOURCES_FOR.items()}}
             if self.chat.busy:
                 raise ChatError("請等目前回合完成，再更新模型可見的知識。")
+            if action in ("provenance-preview", "provenance-apply", "provenance-dismiss"):
+                return self.resolve_provenance(db, action, body)
+            if action in ("guided-apply", "guided-dismiss"):
+                return self.resolve_guided(db, action, body)
             if action == "preview":
                 return self.preview(db, body)
             if action in ("apply","cancel") and set(body)=={"approval"}:
@@ -280,12 +288,135 @@ class ProjectKnowledge:
                     raise ChatError("知識已更新，請重新預覽。")
                 if pending["unchanged"]:
                     return {"unchanged":True, "version":pending["version"]}
-                self.append(db, pending["record"], pending["version"], "operator_confirmed")
-                if pending["replaces"]:
-                    db.execute("INSERT INTO knowledge_replacements VALUES(?,?,?,?)",
-                               (*self.scope(db),pending["replaces"],pending["record"]["slug"]))
-                return {"updated":True, "version":pending["version"],"revision":self.revision(db)}
+                return self.commit_preview(db, pending)
             raise ChatError("找不到指定知識操作。")
+
+    def provenance_records(self, db):
+        """One reviewed compatibility correction for the known mixed-source edition."""
+        rows = self.rows(db)
+        active = self.eligible(db, rows)
+        mixed = active.get("[K:mainline@3]")
+        old = next((row for row in rows if row["slug"] == "mainline" and row["version"] == 2), None)
+        slug = "connected-first-dogfood"
+        title = "Connected Intelligence First Dogfood 限定技術接受"
+        if (not mixed or not old or len(rows) > 766
+                or mixed["sha256"] != PROVENANCE_MIXED_SHA
+                or old["sha256"] != PROVENANCE_BASE_SHA
+                or any(r["slug"] == slug or normalize(r["title"]) == normalize(title) for r in rows)):
+            return None
+        mainline = valid_record({key: old[key] for key in NOTE_FIELDS})
+        # The two exact fingerprints limit this to the explicitly reviewed source split.
+        # Keep the accepted text byte-for-byte, taking only the later decision's paragraph.
+        addition = mixed["summary"].split("依 2026-12-09 正式裁決，", 1)[1].split("公開工程基準維持", 1)[0]
+        supplement = valid_record(mainline | {
+            "slug": slug, "title": title, "summary": addition,
+            "scope": "2026-12-09 使用者轉達的 Project 補充裁決。與原主線保全文件各自獨立。",
+        })
+        return {"before": {key: mixed[key] for key in NOTE_FIELDS}, "mainline": mainline, "supplement": supplement}
+
+    def resolve_provenance(self, db, action, body):
+        fields = {"chat"}
+        if action != "provenance-preview":
+            fields |= {"approval"}
+        if action == "provenance-apply":
+            fields |= {"decision_attested"}
+        if set(body) != fields or not isinstance(body["chat"], str):
+            raise ChatError("來源拆分要求格式不正確。")
+        self.scope(db, body["chat"])
+        if action == "provenance-preview":
+            records = self.provenance_records(db)
+            if not records:
+                raise ChatError("找不到符合校對條件的混合來源；沒有變更。")
+            token = str(uuid4())
+            self.provenance_pending = dict(chat=body["chat"], token=token, records=records,
+                                           revision=self.revision(db), until=monotonic() + 600)
+            return records | {"approval": token}
+        pending = self.provenance_pending
+        if (not pending or pending["chat"] != body["chat"] or pending["token"] != body["approval"]
+                or pending["until"] <= monotonic() or pending["revision"] != self.revision(db)):
+            raise ChatError("來源拆分預覽已失效；沒有變更。")
+        if action == "provenance-dismiss":
+            self.provenance_pending = None
+            return {"cancelled": True}
+        if body["decision_attested"] is not True:
+            raise ChatError("請核對兩筆正式來源後再確認。")
+        records = self.provenance_records(db)
+        if records != pending["records"]:
+            raise ChatError("正式來源已變更，沒有寫入。")
+        # manage() owns the lock and transaction. Both versions commit, or neither does.
+        self.append(db, records["mainline"], 4, "operator_confirmed")
+        self.append(db, records["supplement"], 1, "operator_confirmed")
+        self.provenance_pending = None
+        return {"updated": True, "version": 4, "supplement_version": 1}
+
+    def commit_preview(self, db, pending):
+        self.append(db, pending["record"], pending["version"], "operator_confirmed")
+        if pending["replaces"]:
+            db.execute("INSERT INTO knowledge_replacements VALUES(?,?,?,?)",
+                       (*self.scope(db), pending["replaces"], pending["record"]["slug"]))
+        return {"updated": True, "version": pending["version"], "revision": self.revision(db)}
+
+    def offer_knowledge_update(self, chat_id, turn, reference, summary, source_date, excerpt):
+        """Prepare one existing decision revision, never authorization or a knowledge write."""
+        with self.chat.lock, self.chat.connect() as db:
+            self.scope(db, chat_id)
+            if self.chat.busy != {"chat": chat_id, "turn": turn} or self.chat.cancel_event.is_set():
+                raise ChatError("這個回合已不能準備知識更新。")
+            question = db.execute("SELECT question,sources FROM turns WHERE id=? AND chat=?",
+                                  (turn, chat_id)).fetchone()
+            if (not question or json.loads(question["sources"]) or not isinstance(excerpt, str)
+                    or not 12 <= len(excerpt.strip()) <= 680 or excerpt.strip() not in question["question"]
+                    or PRIVATE.search(excerpt) or SENSITIVE_TEXT.search(excerpt)):
+                raise ChatError("找不到當輪可用的非敏感來源摘錄。")
+            rows = self.rows(db)
+            old = self.eligible(db, rows).get(reference)
+            if not old or old["kind"] != "decision":
+                raise ChatError("找不到唯一且有效的既有正式裁決。")
+            before = {key: old[key] for key in NOTE_FIELDS}
+            record = valid_record(before | {"summary": summary, "date": source_date})
+            if record["date"] < before["date"]:
+                raise ChatError("來源日期早於現行裁決；請先核對。")
+            if record == before:
+                raise ChatError("準備內容與現行裁決相同。")
+            if len(rows) >= 768:
+                raise ChatError("專案知識版本已達上限。")
+            self.knowledge_draft = dict(id=str(uuid4()), chat=chat_id, turn=turn, reference=reference,
+                                        before=before, record=record, version=old["version"] + 1,
+                                        revision=self.revision(db), excerpt=excerpt.strip(),
+                                        until=monotonic() + 600)
+
+    def current_knowledge_draft(self, db, chat_id):
+        self.scope(db, chat_id)
+        draft = self.knowledge_draft
+        if (not draft or draft["chat"] != chat_id or self.chat.busy or draft["until"] <= monotonic()
+                or draft["revision"] != self.revision(db)):
+            return None
+        latest = db.execute("""SELECT t.id,t.status,COALESCE(d.state,'complete') AS delivery
+                               FROM turns t LEFT JOIN turn_delivery d ON d.turn=t.id
+                               WHERE t.chat=? ORDER BY t.rowid DESC LIMIT 1""", (chat_id,)).fetchone()
+        if not latest or latest["id"] != draft["turn"] or latest["status"] != "complete" or latest["delivery"] != "complete":
+            return None
+        return {key: draft[key] for key in ("id", "turn", "reference", "before", "record", "version", "excerpt")}
+
+    def resolve_guided(self, db, action, body):
+        fields = {"chat", "proposal"} | ({"decision_attested"} if action == "guided-apply" else set())
+        if set(body) != fields or any(not isinstance(body[k], str) for k in ("chat", "proposal")):
+            raise ChatError("知識裁決格式不正確。")
+        draft = self.current_knowledge_draft(db, body["chat"])
+        if not draft or draft["id"] != body["proposal"]:
+            raise ChatError("這份知識草稿已失效；沒有寫入。")
+        if action == "guided-dismiss":
+            self.knowledge_draft = None
+            return {"cancelled": True}
+        if body["decision_attested"] is not True:
+            raise ChatError("請核對正式來源及將保存的完整摘要。")
+        if self.pending and self.pending["until"] > monotonic():
+            raise ChatError("請先完成或取消另一個已開啟的知識預覽。")
+        self.preview(db, {"action": "upsert", "record": draft["record"], "decision_attested": True})
+        pending, self.pending = self.pending, None
+        result = self.commit_preview(db, pending)
+        self.knowledge_draft = None
+        return result
 
     def preview(self, db, body):
         action = body.get("action")

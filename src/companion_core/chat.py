@@ -235,6 +235,10 @@ class Conversations:
                 if expired:
                     result["memory_refresh_turn"] = expired
                 result["guidance"] = self.knowledge.work_guidance(db, ident, result["turns"])
+                if draft := self.knowledge.current_knowledge_draft(db, ident):
+                    result["knowledge_draft"] = draft
+                if not self.busy and self.knowledge.provenance_records(db):
+                    result["provenance_review"] = True
             if workspace != self.workspace or self._project_owner(db) != account:
                 raise ChatError('帳戶或工作區已變更，請重新讀取對話。')
             return result
